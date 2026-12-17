@@ -1,11 +1,30 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Gavel, Menu, X } from "lucide-react";
+import { AuthUser, getCurrentUser, getStoredAccessToken } from "@/lib/api";
 
 export default function PublicHeader() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [user, setUser] = useState<AuthUser | null>(null);
+
+  useEffect(() => {
+    if (!getStoredAccessToken()) return;
+    let cancelled = false;
+    getCurrentUser()
+      .then((res) => {
+        if (!cancelled && res.data) {
+          setUser(res.data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const workspaceHref = user?.role === "ADMIN" ? "/admin" : "/dashboard";
 
   return (
     <header className="sticky top-0 z-30 border-b border-[var(--color-border)] bg-[var(--color-surface)]">
@@ -25,25 +44,42 @@ export default function PublicHeader() {
         </Link>
 
         {/* Desktop Nav */}
-        <nav className="hidden items-center gap-2 sm:flex">
+        <nav className="hidden items-center gap-1.5 sm:flex" aria-label="Public navigation">
           <Link
-            href="/dashboard"
+            href="/auctions"
             className="min-h-[38px] inline-flex items-center rounded-[var(--radius-sm)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-text)]"
           >
-            Dashboard
+            Auctions
           </Link>
           <Link
-            href="/auth?mode=login"
-            className="min-h-[38px] inline-flex items-center rounded-[var(--radius-sm)] px-3.5 py-1.5 text-sm font-medium text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface-muted)]"
+            href="/auctions?view=past-sales"
+            className="min-h-[38px] inline-flex items-center rounded-[var(--radius-sm)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-muted)] hover:text-[var(--color-text)]"
           >
-            Sign In
+            Past Sales
           </Link>
-          <Link
-            href="/auth?mode=register"
-            className="min-h-[38px] inline-flex items-center rounded-[var(--radius-sm)] bg-[var(--color-primary)] px-4 py-1.5 text-sm font-medium text-[var(--color-text-inverse)] transition-colors hover:bg-[var(--color-primary-hover)]"
-          >
-            Create Account
-          </Link>
+          {user ? (
+            <Link
+              href={workspaceHref}
+              className="min-h-[38px] inline-flex items-center rounded-[var(--radius-sm)] bg-[var(--color-primary)] px-4 py-1.5 text-sm font-medium text-[var(--color-text-inverse)] transition-colors hover:bg-[var(--color-primary-hover)]"
+            >
+              {user.role === "ADMIN" ? "Admin Console" : "Dashboard"}
+            </Link>
+          ) : (
+            <>
+              <Link
+                href="/auth?mode=login"
+                className="min-h-[38px] inline-flex items-center rounded-[var(--radius-sm)] px-3.5 py-1.5 text-sm font-medium text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface-muted)]"
+              >
+                Sign In
+              </Link>
+              <Link
+                href="/auth?mode=register"
+                className="min-h-[38px] inline-flex items-center rounded-[var(--radius-sm)] bg-[var(--color-primary)] px-4 py-1.5 text-sm font-medium text-[var(--color-text-inverse)] transition-colors hover:bg-[var(--color-primary-hover)]"
+              >
+                Create Account
+              </Link>
+            </>
+          )}
         </nav>
 
         {/* Mobile Drawer Trigger */}
@@ -80,33 +116,45 @@ export default function PublicHeader() {
             </div>
             <nav className="mt-5 flex flex-col gap-2">
               <Link
-                href="/"
+                href="/auctions"
                 onClick={() => setMobileOpen(false)}
-                className="rounded-[var(--radius-sm)] px-3 py-2.5 text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-surface-muted)]"
+                className="min-h-[42px] flex items-center rounded-[var(--radius-sm)] px-3 text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-surface-muted)]"
               >
-                Home
+                Browse Auctions
               </Link>
               <Link
-                href="/dashboard"
+                href="/auctions?view=past-sales"
                 onClick={() => setMobileOpen(false)}
-                className="rounded-[var(--radius-sm)] px-3 py-2.5 text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-surface-muted)]"
+                className="min-h-[42px] flex items-center rounded-[var(--radius-sm)] px-3 text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-surface-muted)]"
               >
-                Dashboard
+                Past Sales
               </Link>
-              <Link
-                href="/auth?mode=login"
-                onClick={() => setMobileOpen(false)}
-                className="rounded-[var(--radius-sm)] border border-[var(--color-border)] px-3 py-2.5 text-center text-sm font-medium text-[var(--color-text)]"
-              >
-                Sign In
-              </Link>
-              <Link
-                href="/auth?mode=register"
-                onClick={() => setMobileOpen(false)}
-                className="rounded-[var(--radius-sm)] bg-[var(--color-primary)] px-3 py-2.5 text-center text-sm font-medium text-[var(--color-text-inverse)]"
-              >
-                Create Account
-              </Link>
+              {user ? (
+                <Link
+                  href={workspaceHref}
+                  onClick={() => setMobileOpen(false)}
+                  className="min-h-[42px] flex items-center justify-center rounded-[var(--radius-sm)] bg-[var(--color-primary)] px-3 text-sm font-medium text-[var(--color-text-inverse)]"
+                >
+                  {user.role === "ADMIN" ? "Admin Console" : "Dashboard"}
+                </Link>
+              ) : (
+                <>
+                  <Link
+                    href="/auth?mode=login"
+                    onClick={() => setMobileOpen(false)}
+                    className="min-h-[42px] flex items-center rounded-[var(--radius-sm)] border border-[var(--color-border)] px-3 text-sm font-medium text-[var(--color-text)]"
+                  >
+                    Sign In
+                  </Link>
+                  <Link
+                    href="/auth?mode=register"
+                    onClick={() => setMobileOpen(false)}
+                    className="min-h-[42px] flex items-center justify-center rounded-[var(--radius-sm)] bg-[var(--color-primary)] px-3 text-sm font-medium text-[var(--color-text-inverse)]"
+                  >
+                    Create Account
+                  </Link>
+                </>
+              )}
             </nav>
           </div>
         </div>

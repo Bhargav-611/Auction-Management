@@ -171,7 +171,7 @@ export default function AuthView({ initialMode = "login" }: AuthViewProps) {
         description: "Redirecting to your dashboard.",
         variant: "success",
       });
-      router.push("/dashboard");
+      router.push(res.data?.user.role === "ADMIN" ? "/admin" : "/dashboard");
     } catch (err) {
       applyApiError(err);
     } finally {
@@ -226,7 +226,7 @@ export default function AuthView({ initialMode = "login" }: AuthViewProps) {
         description: "Redirecting to your dashboard.",
         variant: "success",
       });
-      router.push("/dashboard");
+      router.push(res.data?.user.role === "ADMIN" ? "/admin" : "/dashboard");
     } catch (err) {
       applyApiError(err);
     } finally {
@@ -309,10 +309,10 @@ export default function AuthView({ initialMode = "login" }: AuthViewProps) {
               </span>
               <div className="flex items-center gap-2">
                 <Link
-                  href="/dashboard"
+                  href={existingUser.role === "ADMIN" ? "/admin" : "/dashboard"}
                   className="inline-flex min-h-[34px] items-center gap-1 rounded-[var(--radius-sm)] bg-[var(--color-success)] px-3 py-1 text-xs font-medium text-[var(--color-text-inverse)]"
                 >
-                  Open Dashboard
+                  {existingUser.role === "ADMIN" ? "Open Admin Console" : "Open Dashboard"}
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
                 <Button
