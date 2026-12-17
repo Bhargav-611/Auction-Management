@@ -37,18 +37,3 @@ export const updateProfileSchema = z.object({
     (data) => Object.keys(data).length > 0,
     { message: "At least one profile field must be provided" }
 );
-
-export const bankDetailsSchema = z.object({
-    account_holder_name: z.string()
-        .trim()
-        .min(2, "Account holder name must be at least 2 characters")
-        .max(120),
-
-    ifsc_code: z.string()
-        .trim()
-        .transform((value) => value.toUpperCase())
-        .refine(
-            (value) => /^[A-Z]{4}0[A-Z0-9]{6}$/.test(value),
-            "Invalid IFSC code format (e.g. HDFC0001234)"
-        ),
-}).strict();

@@ -37,7 +37,6 @@ export const authenticate = async (req, res, next) => {
         }
 
         req.user = user;
-        req.authToken = token;
         return next();
     } catch (error) {
         return next(error);

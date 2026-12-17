@@ -3,7 +3,6 @@ import * as userRepository from "../repositories/user.repository.js";
 import AppError from "../utils/AppError.js";
 import {
     signAccessToken,
-    revokeToken,
     setAuthCookie,
     clearAuthCookie,
 } from "../utils/jwt.js";
@@ -88,9 +87,6 @@ export const login = async (req, res, next) => {
 
 export const logout = async (req, res, next) => {
     try {
-        if (req.authToken) {
-            revokeToken(req.authToken);
-        }
         clearAuthCookie(res);
 
         return res.status(200).json({
