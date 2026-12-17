@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Voltage Bids — Curated Heritage &amp; Collectible Auctions</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Main Application Shell (Full-Height Sidebar + Topbar + Workspace) -->
+  <div id="appShell" class="app-shell">
+    <div id="sidebarBackdrop" class="sidebar-backdrop hidden" onclick="toggleMobileSidebar(false)"></div>
+    <aside id="appSidebar" class="app-sidebar"></aside>
+    <div class="app-workspace">
+      <!-- Top Workspace Header -->
+      <header id="appHeader" class="site-header"></header>
+
+      <!-- Optional Guided Walkthrough Banner (only visible when user enables a walkthrough from Flow Tools) -->
+      <div id="guidedWalkthroughBar" class="walkthrough-bar hidden"></div>
+
+      <main id="screenRoot" class="app-main"></main>
+
+      <!-- Clean SaaS Footer -->
+      <footer id="appFooter" class="site-footer"></footer>
+    </div>
+  </div>
+
+  <!-- Unobtrusive Floating Prototype & Flow Guide Trigger -->
+  <div class="proto-fab-wrap">
+    <button id="protoDrawerToggle" class="proto-fab" title="Open Project Flow Map, Guided Walkthroughs &amp; Demo Account Switcher">
+      <svg class="ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+      <span>Flow &amp; Demo Tools</span>
+      <span id="protoScreenChip" class="proto-chip">S1</span>
+    </button>
+  </div>
+
+  <!-- Slide-over Prototype / Flow Drawer -->
+  <aside id="protoDrawer" class="proto-drawer hidden">
+    <div class="proto-drawer-head">
+      <div>
+        <strong>Prototype Flow &amp; Demo Controls</strong>
+        <div class="muted-xs">Switch roles, run guided flows, or jump to any screen (S1–S34)</div>
+      </div>
+      <button id="closeProtoDrawerBtn" class="btn btn-sm btn-ghost" aria-label="Close drawer">Close</button>
+    </div>
+    <div class="proto-drawer-body">
+      <div class="drawer-section">
+        <label class="drawer-label">Active Demo Account</label>
+        <select id="personaSwitcher" class="input-select"></select>
+      </div>
+
+      <div class="drawer-section">
+        <label class="drawer-label">Guided Flow Walkthrough</label>
+        <select id="guidedFlowSelect" class="input-select">
+          <option value="">Off — Free Browse Mode</option>
+          <option value="buyer">1. Buyer Journey (Pre-Start Join → Bid → Checkout → Delivery)</option>
+          <option value="kyc">2. KYC Rejection &amp; Approval Flow</option>
+          <option value="seller">3. Seller Journey (Submit → Multi-Stage Verify → Schedule → Settle)</option>
+          <option value="admin_bid_control">4. Admin Bid Moderation (Inspect → Cancel Bid → Block)</option>
+          <option value="dispute">5. Dispute &amp; Refund / Release Flow</option>
+        </select>
+      </div>
+
+      <div class="drawer-section">
+        <label class="drawer-label">Architecture &amp; Reference Diagrams</label>
+        <div class="btn-row">
+          <button id="openFlowGuideBtn" class="btn btn-sm btn-primary" style="flex:1">Open Flow Chart &amp; ER Map</button>
+          <button id="resetDemoBtn" class="btn btn-sm">Reset Demo Data</button>
+        </div>
+      </div>
+
+      <div class="drawer-section">
+        <label class="drawer-label">Module Shortcuts &amp; Legacy Aliases (S1–S34)</label>
+        <div id="protoScreenDirectory" class="proto-screen-dir"></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Mobile Filter Bottom Sheet / Drawer Root -->
+  <div id="filterSheetBackdrop" class="modal-backdrop sheet-backdrop hidden" onclick="if (event.target === this) closeBrowseFilterSheet()">
+    <div id="filterSheetBox" class="modal-box filter-sheet-box" role="dialog" aria-modal="true"></div>
+  </div>
+
+  <!-- Modal Root -->
+  <div id="modalBackdrop" class="modal-backdrop hidden">
+    <div class="modal-box" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <h3 id="modalTitle">Details</h3>
+        <button id="closeModalBtn" class="btn btn-sm btn-ghost" aria-label="Close modal">Close</button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+      <div id="modalFooter" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <script src="data.js"></script>
+  <script src="core.js"></script>
+  <script src="views-public.js"></script>
+  <script src="views-user.js"></script>
+  <script src="views-admin.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

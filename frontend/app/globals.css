@@ -1,0 +1,73 @@
+@import "tailwindcss";
+
+:root {
+  /* Core Palette */
+  --color-primary: #14213D;
+  --color-primary-hover: #1C2E52;
+  --color-secondary: #1F2937;
+  --color-accent: #B89556;
+  --color-accent-hover: #A38246;
+  --color-accent-soft: #F7F2E8;
+
+  /* Surfaces & Text */
+  --color-bg: #F8F9FC;
+  --color-surface: #FFFFFF;
+  --color-surface-muted: #F1F4F9;
+  --color-text: #111827;
+  --color-text-secondary: #64748B;
+  --color-text-inverse: #FFFFFF;
+  --color-border: #E2E8F0;
+  --color-border-strong: #CBD5E1;
+
+  /* Semantic Status */
+  --color-success: #15803D;
+  --color-success-bg: #F0FDF4;
+  --color-success-border: #BBF7D0;
+  --color-warning: #D97706;
+  --color-warning-bg: #FFFBEB;
+  --color-warning-border: #FDE68A;
+  --color-error: #DC2626;
+  --color-error-bg: #FEF2F2;
+  --color-error-border: #FECACA;
+
+  /* Geometry & Elevation */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --shadow-xs: 0 1px 2px rgba(20, 33, 61, 0.04);
+  --shadow-sm: 0 2px 6px rgba(20, 33, 61, 0.06);
+  --shadow-drawer: 0 12px 32px rgba(17, 24, 39, 0.14);
+}
+
+@theme inline {
+  --color-primary: var(--color-primary);
+  --color-secondary: var(--color-secondary);
+  --color-accent: var(--color-accent);
+  --color-background: var(--color-bg);
+  --color-surface: var(--color-surface);
+  --color-foreground: var(--color-text);
+  --color-muted: var(--color-text-secondary);
+  --color-border: var(--color-border);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-serif: var(--font-playfair), Georgia, "Times New Roman", serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  max-width: 100%;
+  overflow-x: hidden;
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
