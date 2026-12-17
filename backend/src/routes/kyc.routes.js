@@ -14,7 +14,7 @@ const kycRouter = Router();
 kycRouter.use(authenticate, authorizeRoles("USER"));
 
 kycRouter.post("/", validate(submitKycSchema), kycController.submitKyc);
-kycRouter.get("/me", kycController.getMyKyc);
+kycRouter.get("/", kycController.getMyKyc);
 kycRouter.patch("/:id", validateParams(kycIdParamSchema), validate(resubmitKycSchema), kycController.resubmitKyc);
 
 export const adminKycRouter = Router();

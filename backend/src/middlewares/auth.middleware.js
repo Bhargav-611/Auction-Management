@@ -43,6 +43,26 @@ export const authenticate = async (req, res, next) => {
     }
 };
 
+export const optionalAuthenticate = async (req, res, next) => {
+    try {
+        const token = extractAccessToken(req);
+        if (!token) {
+            req.user = null;
+            return next();
+        }
+        try {
+            const payload = verifyAccessToken(token);
+            const user = await userRepository.findById(payload.userId);
+            req.user = user && user.status === "ACTIVE" ? user : null;
+        } catch {
+            req.user = null;
+        }
+        return next();
+    } catch (error) {
+        return next(error);
+    }
+};
+
 export const authorizeRoles = (...allowedRoles) => {
     return (req, res, next) => {
         if (!req.user) {

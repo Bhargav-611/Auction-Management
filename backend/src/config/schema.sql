@@ -339,7 +339,19 @@ CREATE INDEX IF NOT EXISTS idx_product_requests_expert_id ON product_requests(ex
 CREATE INDEX IF NOT EXISTS idx_auctions_product_request_id ON auctions(product_request_id);
 CREATE INDEX IF NOT EXISTS idx_auctions_status ON auctions(status);
 CREATE INDEX IF NOT EXISTS idx_participants_auction_id ON participants(auction_id);
+CREATE INDEX IF NOT EXISTS idx_participants_proxy ON participants (
+    auction_id,
+    max_proxy_bid_price DESC,
+    created_at ASC
+)
+WHERE status = 'ACTIVE'
+  AND proxy_bidding_enabled = TRUE;
 CREATE INDEX IF NOT EXISTS idx_bids_auction_id_time ON bids(auction_id, bid_time DESC);
+CREATE INDEX IF NOT EXISTS idx_bids_auction_highest ON bids (
+    auction_id,
+    bid_amount DESC,
+    bid_time ASC
+);
 CREATE INDEX IF NOT EXISTS idx_orders_result_id ON orders(result_id);
 CREATE INDEX IF NOT EXISTS idx_transactions_user_id ON transactions(user_id);
 CREATE INDEX IF NOT EXISTS idx_transactions_order_id ON transactions(order_id);
