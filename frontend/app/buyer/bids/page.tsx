@@ -7,6 +7,7 @@ import DashboardShell from "@/components/layout/DashboardShell";
 import Button from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import Modal from "@/components/ui/Modal";
+import Pagination from "@/components/ui/Pagination";
 import { DashboardSkeleton } from "@/components/ui/Skeleton";
 import StatusBadge from "@/components/ui/StatusBadge";
 import { useToast } from "@/components/ui/ToastProvider";
@@ -34,6 +35,7 @@ export default function BuyerBidsPage() {
   const [tab, setTab] = useState<"participations" | "bids">("participations");
   const [participations, setParticipations] = useState<ParticipantItem[]>([]);
   const [bids, setBids] = useState<BidItem[]>([]);
+  const [bidPage, setBidPage] = useState(1);
   const [loading, setLoading] = useState(true);
 
   const [editingProxy, setEditingProxy] = useState<ParticipantItem | null>(null);
@@ -285,45 +287,64 @@ export default function BuyerBidsPage() {
             </Card>
           ) : (
             <Card className="overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[640px] border-collapse text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-[var(--color-border)] bg-[var(--color-bg)] text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
-                      <th className="px-5 py-3">Lot</th>
-                      <th className="px-5 py-3">Bid Type</th>
-                      <th className="px-5 py-3">Amount</th>
-                      <th className="px-5 py-3">Auction Status</th>
-                      <th className="px-5 py-3 text-right">Placed At</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--color-border)]">
-                    {bids.map((b) => (
-                      <tr key={b.bid_id} className="hover:bg-[var(--color-bg)]">
-                        <td className="px-5 py-3.5 font-medium">
-                          <Link
-                            href={`/auctions/${b.auction_id}`}
-                            className="text-[var(--color-primary)] hover:underline"
-                          >
-                            {b.product_title || `Auction #${b.auction_id}`}
-                          </Link>
-                        </td>
-                        <td className="px-5 py-3.5 text-xs text-[var(--color-text-secondary)]">
-                          {b.bid_type}
-                        </td>
-                        <td className="px-5 py-3.5 font-semibold tabular-nums text-[var(--color-primary)]">
-                          {formatCurrency(b.bid_amount)}
-                        </td>
-                        <td className="px-5 py-3.5">
-                          {b.auction_status && <StatusBadge status={b.auction_status} />}
-                        </td>
-                        <td className="px-5 py-3.5 text-right text-xs text-[var(--color-text-secondary)]">
-                          {formatDateTime(b.bid_time)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              {(() => {
+                const pageSize = 10;
+                const totalPages = Math.max(1, Math.ceil(bids.length / pageSize));
+                const safePage = Math.min(bidPage, totalPages);
+                const pageBids = bids.slice(
+                  (safePage - 1) * pageSize,
+                  safePage * pageSize
+                );
+                return (
+                  <>
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+                        <thead>
+                          <tr className="border-b border-[var(--color-border)] bg-[var(--color-bg)] text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
+                            <th className="px-5 py-3">Lot</th>
+                            <th className="px-5 py-3">Bid Type</th>
+                            <th className="px-5 py-3">Amount</th>
+                            <th className="px-5 py-3">Auction Status</th>
+                            <th className="px-5 py-3 text-right">Placed At</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--color-border)]">
+                          {pageBids.map((b) => (
+                            <tr key={b.bid_id} className="hover:bg-[var(--color-bg)]">
+                              <td className="px-5 py-3.5 font-medium">
+                                <Link
+                                  href={`/auctions/${b.auction_id}`}
+                                  className="text-[var(--color-primary)] hover:underline"
+                                >
+                                  {b.product_title || `Auction #${b.auction_id}`}
+                                </Link>
+                              </td>
+                              <td className="px-5 py-3.5 text-xs text-[var(--color-text-secondary)]">
+                                {b.bid_type}
+                              </td>
+                              <td className="px-5 py-3.5 font-semibold tabular-nums text-[var(--color-primary)]">
+                                {formatCurrency(b.bid_amount)}
+                              </td>
+                              <td className="px-5 py-3.5">
+                                {b.auction_status && <StatusBadge status={b.auction_status} />}
+                              </td>
+                              <td className="px-5 py-3.5 text-right text-xs text-[var(--color-text-secondary)]">
+                                {formatDateTime(b.bid_time)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <Pagination
+                      page={safePage}
+                      pageSize={pageSize}
+                      totalItems={bids.length}
+                      onPageChange={setBidPage}
+                    />
+                  </>
+                );
+              })()}
             </Card>
           )}
         </div>

@@ -282,17 +282,10 @@ export default function SellerProductsPage() {
   async function handleCreateAuctionDraft(e: React.FormEvent) {
     e.preventDefault();
     if (!auctionProduct) return;
-    const approvedReq = auctionProduct.verification_requests?.find(
-      (v) => v.expert_decision === "APPROVED"
-    );
-    if (!approvedReq) {
-      toast({ title: "No approved verification request found", variant: "error" });
-      return;
-    }
     setCreatingAuction(true);
     try {
       await createAuction({
-        product_request_id: Number(approvedReq.product_request_id),
+        product_id: Number(auctionProduct.product_id),
         auction_type: aucType,
         base_price: Number(basePrice),
         minimum_bid_increment: Number(minIncrement || 0),
@@ -616,6 +609,9 @@ export default function SellerProductsPage() {
               category="PRODUCT"
               entityName="PRODUCT"
               entityId={selectedProduct.product_id}
+              uniqueByType
+              repeatableTypes={["PRODUCT_IMAGE", "PRODUCT_VIDEO"]}
+              alwaysExcludeTypes={["EXPERT_VERIFICATION_REPORT"]}
               readOnly={!["DRAFT", "REJECTED"].includes(selectedProduct.status)}
               title="Product Media & Provenance Documents"
             />

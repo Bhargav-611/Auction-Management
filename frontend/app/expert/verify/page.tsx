@@ -50,7 +50,7 @@ function ExpertVerifyContent() {
   const [reportDocs, setReportDocs] = useState<
     Array<{ document_type: string; document_link: string }>
   >([]);
-  const [newDocType, setNewDocType] = useState("");
+  const [newDocType, setNewDocType] = useState("EXPERT_VERIFICATION_REPORT");
   const [newDocLink, setNewDocLink] = useState("");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -339,7 +339,8 @@ function ExpertVerifyContent() {
                         <div className="sm:col-span-4">
                           <DocumentTypeSelect
                             category="PRODUCT"
-                            includeCommon
+                            includeCommon={false}
+                            allowedValues={["EXPERT_VERIFICATION_REPORT"]}
                             value={newDocType}
                             onChange={setNewDocType}
                           />

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -8,7 +8,6 @@ import {
   ArrowLeft,
   Bot,
   CheckCircle2,
-  ExternalLink,
   FileText,
   Gavel,
   Lock,
@@ -18,10 +17,11 @@ import {
 } from "lucide-react";
 import PublicHeader from "@/components/layout/PublicHeader";
 import CountdownTimer from "@/components/auctions/CountdownTimer";
+import LotMediaCarousel from "@/components/auctions/LotMediaCarousel";
 import Button from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
-import ProtectedImage from "@/components/ui/ProtectedImage";
+import Pagination from "@/components/ui/Pagination";
 import { Skeleton } from "@/components/ui/Skeleton";
 import StatusBadge from "@/components/ui/StatusBadge";
 import { useToast } from "@/components/ui/ToastProvider";
@@ -32,6 +32,7 @@ import {
   AuthUser,
   BidItem,
   ParticipantItem,
+  UploadedDocument,
   buyNow,
   getAuctionBids,
   getAuctionById,
@@ -61,7 +62,10 @@ function AuctionRoomContent() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [participation, setParticipation] = useState<ParticipantItem | null>(null);
   const [bids, setBids] = useState<BidItem[]>([]);
+  const [bidPage, setBidPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const seenBidIdsRef = useRef<Set<string>>(new Set());
+  const canViewBidsRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   // Join form
@@ -118,11 +122,19 @@ function AuctionRoomContent() {
 
             if (found || String(auc?.seller_id) === String(me.user_id)) {
               const bidsRes = await getAuctionBids(auctionId);
-              setBids(bidsRes.data || []);
+              const initialBids = bidsRes.data || [];
+              seenBidIdsRef.current = new Set(
+                initialBids.map((b) => String(b.bid_id))
+              );
+              setBids(initialBids);
             }
           } else if (me && me.role === "ADMIN") {
             const bidsRes = await getAuctionBids(auctionId);
-            setBids(bidsRes.data || []);
+            const initialBids = bidsRes.data || [];
+            seenBidIdsRef.current = new Set(
+              initialBids.map((b) => String(b.bid_id))
+            );
+            setBids(initialBids);
           }
         } catch {
           setUser(null);
@@ -157,26 +169,51 @@ function AuctionRoomContent() {
       (payload: {
         auction_id: string | number;
         bid_id: string | number;
+        participant_id?: string | number;
+        user_id?: string | number;
+        bidder_username?: string;
         bid_amount: number;
         bid_type: "MANUAL" | "PROXY";
         bid_time: string;
       }) => {
         if (String(payload.auction_id) !== String(auctionId)) return;
-        setAuction((prev) =>
-          prev
-            ? {
-                ...prev,
-                highest_bid:
-                  prev.auction_type === "Open-bid"
-                    ? String(payload.bid_amount)
-                    : prev.highest_bid,
-                bid_count: Number(prev.bid_count || 0) + 1,
-              }
-            : prev
-        );
-        void getAuctionBids(auctionId)
-          .then((res) => setBids(res.data || []))
-          .catch(() => {});
+        const bidKey = String(payload.bid_id);
+        const alreadySeen = seenBidIdsRef.current.has(bidKey);
+        seenBidIdsRef.current.add(bidKey);
+
+        if (!alreadySeen) {
+          setAuction((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  highest_bid:
+                    prev.auction_type === "Open-bid"
+                      ? String(payload.bid_amount)
+                      : prev.highest_bid,
+                  bid_count: Number(prev.bid_count || 0) + 1,
+                }
+              : prev
+          );
+        }
+
+        if (canViewBidsRef.current && payload.participant_id !== undefined) {
+          const incomingBid: BidItem = {
+            bid_id: payload.bid_id,
+            auction_id: payload.auction_id,
+            participant_id: payload.participant_id,
+            user_id: payload.user_id,
+            bidder_username: payload.bidder_username,
+            bid_amount: String(payload.bid_amount),
+            bid_type: payload.bid_type,
+            bid_time: payload.bid_time,
+          };
+          setBids((prev) => {
+            if (prev.some((b) => String(b.bid_id) === bidKey)) {
+              return prev;
+            }
+            return [incomingBid, ...prev];
+          });
+        }
       }
     );
 
@@ -251,6 +288,12 @@ function AuctionRoomContent() {
     bidAmount === "" ? (minNextBid > 0 ? String(minNextBid) : "") : bidAmount;
 
   const isSeller = Boolean(user && auction && String(user.user_id) === String(auction.seller_id));
+
+  useEffect(() => {
+    canViewBidsRef.current = Boolean(
+      participation || isSeller || user?.role === "ADMIN"
+    );
+  }, [participation, isSeller, user]);
   const depositAmount = auction
     ? Math.round(
         ((Number(auction.base_price) * Number(auction.security_deposit_percentage || 0)) / 100) * 100
@@ -324,7 +367,33 @@ function AuctionRoomContent() {
     if (!auction) return;
     setPlacingBid(true);
     try {
-      await placeBid(auction.auction_id, Number(effectiveBidAmount));
+      const res = await placeBid(auction.auction_id, Number(effectiveBidAmount));
+      const placed = res.data;
+      if (placed) {
+        const bidKey = String(placed.bid_id);
+        const alreadySeen = seenBidIdsRef.current.has(bidKey);
+        seenBidIdsRef.current.add(bidKey);
+        if (!alreadySeen) {
+          setAuction((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  highest_bid:
+                    prev.auction_type === "Open-bid"
+                      ? String(placed.bid_amount)
+                      : prev.highest_bid,
+                  bid_count: Number(prev.bid_count || 0) + 1,
+                }
+              : prev
+          );
+        }
+        setBids((prev) => {
+          if (prev.some((b) => String(b.bid_id) === bidKey)) {
+            return prev;
+          }
+          return [placed, ...prev];
+        });
+      }
       toast({
         title: "Bid placed",
         description: `Your bid of ${formatCurrency(effectiveBidAmount)} was accepted.`,
@@ -332,7 +401,6 @@ function AuctionRoomContent() {
       });
       setBidConfirmOpen(false);
       setBidAmount("");
-      await loadAuctionState();
     } catch (err) {
       toast({
         title: "Bid rejected",
@@ -394,12 +462,56 @@ function AuctionRoomContent() {
     }
   }
 
-  const imageDocs = (auction?.documents || []).filter((d) =>
-    ["PRODUCT_IMAGE", "PACKAGING_IMAGE", "OTHER"].includes(d.document_type)
+  const mediaDocs = (auction?.documents || []).filter((d) =>
+    ["PRODUCT_IMAGE", "PRODUCT_VIDEO"].includes(d.document_type)
   );
-  const supportDocs = (auction?.documents || []).filter(
-    (d) => !["PRODUCT_IMAGE", "PACKAGING_IMAGE"].includes(d.document_type)
+  const expertCertDocs = (auction?.documents || []).filter(
+    (d) => d.document_type === "EXPERT_VERIFICATION_REPORT"
   );
+  const winnerId = result?.winner_user_id ?? auction?.winner_user_id ?? null;
+  const isWinner = Boolean(
+    user &&
+      winnerId &&
+      String(winnerId) === String(user.user_id) &&
+      (result ? result.result_status === "SOLD" : auction?.status === "COMPLETED")
+  );
+  const canViewRestrictedDocs = Boolean(
+    isWinner || isSeller || user?.role === "ADMIN"
+  );
+  const restrictedOtherDocs = canViewRestrictedDocs
+    ? (auction?.documents || []).filter(
+        (d) =>
+          ![
+            "PRODUCT_IMAGE",
+            "PRODUCT_VIDEO",
+            "EXPERT_VERIFICATION_REPORT",
+          ].includes(d.document_type)
+      )
+    : [];
+
+  function handleInspectDocument(doc: UploadedDocument) {
+    const isPublicDisplayAsset =
+      ["PRODUCT_IMAGE", "PRODUCT_VIDEO", "EXPERT_VERIFICATION_REPORT"].includes(
+        doc.document_type
+      ) &&
+      Boolean(
+        doc.document_link &&
+          (doc.document_link.startsWith("http://") ||
+            doc.document_link.startsWith("https://")) &&
+          doc.storage_type !== "CLOUDINARY_PRIVATE"
+      );
+    if (isPublicDisplayAsset && doc.document_link) {
+      window.open(doc.document_link, "_blank", "noopener,noreferrer");
+      return;
+    }
+    void openProtectedDocument(doc.document_id).catch((err) => {
+      toast({
+        title: "Unable to open document",
+        description: err instanceof Error ? err.message : "Sign in required.",
+        variant: "error",
+      });
+    });
+  }
 
   return (
     <div className="min-h-screen bg-[var(--color-bg)] text-[var(--color-text)]">
@@ -460,34 +572,10 @@ function AuctionRoomContent() {
 
                 {/* Lot Media */}
                 <div className="p-5">
-                  {imageDocs.length > 0 ? (
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      {imageDocs.map((doc) => (
-                        <div
-                          key={doc.document_id}
-                          className="group relative aspect-[4/3] overflow-hidden rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-bg)]"
-                        >
-                          <ProtectedImage
-                            documentId={doc.document_id}
-                            src={doc.document_link}
-                            alt={doc.document_type}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => openProtectedDocument(doc.document_id)}
-                            className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-[var(--radius-sm)] bg-[var(--color-surface)]/95 px-2.5 py-1 text-xs font-medium text-[var(--color-primary)] shadow-sm"
-                          >
-                            <ExternalLink className="h-3 w-3" />
-                            Inspect
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="flex h-44 items-center justify-center rounded-[var(--radius-sm)] border border-dashed border-[var(--color-border)] bg-[var(--color-bg)] text-sm text-[var(--color-text-secondary)]">
-                      No visual lot images attached. Review specialist documents below.
-                    </div>
-                  )}
+                  <LotMediaCarousel
+                    mediaDocs={mediaDocs}
+                    onInspect={handleInspectDocument}
+                  />
 
                   <div className="mt-5">
                     <h2 className="text-sm font-semibold text-[var(--color-text)]">
@@ -498,22 +586,47 @@ function AuctionRoomContent() {
                     </p>
                   </div>
 
-                  {/* Supporting Documents */}
-                  {supportDocs.length > 0 && (
+                  {expertCertDocs.length > 0 && (
                     <div className="mt-5 border-t border-[var(--color-border)] pt-4">
                       <h3 className="text-xs font-semibold tracking-wider text-[var(--color-text-secondary)] uppercase">
-                        Lot &amp; Verification Documents
+                        Expert Verification Certificate
                       </h3>
                       <div className="mt-2.5 flex flex-wrap gap-2">
-                        {supportDocs.map((doc) => (
+                        {expertCertDocs.map((doc) => (
                           <button
                             key={doc.document_id}
                             type="button"
-                            onClick={() => openProtectedDocument(doc.document_id)}
+                            onClick={() => handleInspectDocument(doc)}
+                            className="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-1.5 text-xs font-medium text-[var(--color-text)] hover:border-[var(--color-primary)]"
+                          >
+                            <ShieldCheck className="h-3.5 w-3.5 text-[var(--color-success)]" />
+                            {doc.document_label || "Expert Verification Report"}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {canViewRestrictedDocs && restrictedOtherDocs.length > 0 && (
+                    <div className="mt-5 border-t border-[var(--color-border)] pt-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-xs font-semibold tracking-wider text-[var(--color-text-secondary)] uppercase">
+                          {isWinner
+                            ? "Winner Provenance & Ownership Documents"
+                            : "Private Provenance Documents (Consignor / Admin)"}
+                        </h3>
+                        {isWinner && <StatusBadge status="APPROVED" label="Winner Access" />}
+                      </div>
+                      <div className="mt-2.5 flex flex-wrap gap-2">
+                        {restrictedOtherDocs.map((doc) => (
+                          <button
+                            key={doc.document_id}
+                            type="button"
+                            onClick={() => handleInspectDocument(doc)}
                             className="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-1.5 text-xs font-medium text-[var(--color-text)] hover:border-[var(--color-primary)]"
                           >
                             <FileText className="h-3.5 w-3.5 text-[var(--color-accent)]" />
-                            {doc.document_type.replace(/_/g, " ")}
+                            {doc.document_label || doc.document_type.replace(/_/g, " ")}
                           </button>
                         ))}
                       </div>
@@ -572,36 +685,64 @@ function AuctionRoomContent() {
                       No bids recorded yet.
                     </div>
                   ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full min-w-[420px] border-collapse text-left text-sm">
-                        <thead>
-                          <tr className="border-b border-[var(--color-border)] bg-[var(--color-bg)] text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
-                            <th className="px-5 py-2.5">Bidder</th>
-                            <th className="px-5 py-2.5">Type</th>
-                            <th className="px-5 py-2.5">Amount</th>
-                            <th className="px-5 py-2.5 text-right">Time</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[var(--color-border)]">
-                          {bids.map((b, idx) => (
-                            <tr key={b.bid_id} className={idx === 0 ? "bg-[var(--color-accent-soft)]/50" : ""}>
-                              <td className="px-5 py-2.5 font-medium text-[var(--color-text)]">
-                                @{b.bidder_username || `Participant #${b.participant_id}`}
-                              </td>
-                              <td className="px-5 py-2.5 text-xs text-[var(--color-text-secondary)]">
-                                {b.bid_type}
-                              </td>
-                              <td className="px-5 py-2.5 font-semibold tabular-nums text-[var(--color-primary)]">
-                                {formatCurrency(b.bid_amount)}
-                              </td>
-                              <td className="px-5 py-2.5 text-right text-xs text-[var(--color-text-secondary)]">
-                                {formatDateTime(b.bid_time)}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                    <>
+                      {(() => {
+                        const pageSize = 10;
+                        const totalPages = Math.max(1, Math.ceil(bids.length / pageSize));
+                        const safePage = Math.min(bidPage, totalPages);
+                        const pageBids = bids.slice(
+                          (safePage - 1) * pageSize,
+                          safePage * pageSize
+                        );
+                        return (
+                          <>
+                            <div className="overflow-x-auto">
+                              <table className="w-full min-w-[420px] border-collapse text-left text-sm">
+                                <thead>
+                                  <tr className="border-b border-[var(--color-border)] bg-[var(--color-bg)] text-xs font-semibold text-[var(--color-text-secondary)] uppercase">
+                                    <th className="px-5 py-2.5">Bidder</th>
+                                    <th className="px-5 py-2.5">Type</th>
+                                    <th className="px-5 py-2.5">Amount</th>
+                                    <th className="px-5 py-2.5 text-right">Time</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[var(--color-border)]">
+                                  {pageBids.map((b, idx) => (
+                                    <tr
+                                      key={b.bid_id}
+                                      className={
+                                        safePage === 1 && idx === 0
+                                          ? "bg-[var(--color-accent-soft)]/50"
+                                          : ""
+                                      }
+                                    >
+                                      <td className="px-5 py-2.5 font-medium text-[var(--color-text)]">
+                                        @{b.bidder_username || `Participant #${b.participant_id}`}
+                                      </td>
+                                      <td className="px-5 py-2.5 text-xs text-[var(--color-text-secondary)]">
+                                        {b.bid_type}
+                                      </td>
+                                      <td className="px-5 py-2.5 font-semibold tabular-nums text-[var(--color-primary)]">
+                                        {formatCurrency(b.bid_amount)}
+                                      </td>
+                                      <td className="px-5 py-2.5 text-right text-xs text-[var(--color-text-secondary)]">
+                                        {formatDateTime(b.bid_time)}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                            <Pagination
+                              page={safePage}
+                              pageSize={pageSize}
+                              totalItems={bids.length}
+                              onPageChange={setBidPage}
+                            />
+                          </>
+                        );
+                      })()}
+                    </>
                   )}
                 </Card>
               )}

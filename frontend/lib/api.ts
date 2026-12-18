@@ -403,7 +403,7 @@ export interface MyKycData {
 }
 
 export async function getMyKyc(): Promise<ApiResponse<MyKycData>> {
-  return apiRequest<MyKycData>("/kyc/me");
+  return apiRequest<MyKycData>("/kyc");
 }
 
 export async function submitMyKyc(input: {
@@ -541,7 +541,7 @@ export interface ProductItem {
     | "APPROVED"
     | "REJECTED"
     | "UNLISTED";
-  cooldown_until: string | null;
+  reauction_allowed_at: string | null;
   remaining_resubmissions: number;
   listed: boolean;
   remarks: string | null;
@@ -739,7 +739,7 @@ export interface PastSaleItem {
 }
 
 export interface AuctionDetail extends PublicAuctionListItem {
-  product_request_id: string | number;
+  product_request_id?: string | number | null;
   product_title?: string;
   expert_id?: string | number;
   expert_decision?: string;
@@ -751,7 +751,8 @@ export interface AuctionDetail extends PublicAuctionListItem {
   description: string;
   product_status: string;
   product_listed: boolean;
-  cooldown_until?: string | null;
+  reauction_allowed_at?: string | null;
+  winner_user_id?: string | number | null;
   anti_sniping_seconds?: number;
   extending_seconds?: number;
   price_reduction_enabled?: boolean;
@@ -890,7 +891,7 @@ export async function getMyAuctions(
 }
 
 export async function createAuction(input: {
-  product_request_id: number;
+  product_id: number;
   auction_type: AuctionType;
   base_price: number;
   minimum_bid_increment?: number;

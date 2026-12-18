@@ -34,6 +34,8 @@ interface DocumentUploadPanelProps {
   ensureEntityId?: () => Promise<string | number>;
   includeCommon?: boolean;
   uniqueByType?: boolean;
+  repeatableTypes?: string[];
+  alwaysExcludeTypes?: string[];
   allowedValues?: string[];
   deletableTypes?: string[];
   readOnly?: boolean;
@@ -48,6 +50,8 @@ export default function DocumentUploadPanel({
   ensureEntityId,
   includeCommon = true,
   uniqueByType = false,
+  repeatableTypes = ["OTHER"],
+  alwaysExcludeTypes = [],
   allowedValues,
   deletableTypes,
   readOnly = false,
@@ -117,15 +121,16 @@ export default function DocumentUploadPanel({
     setDocumentType(val);
   }, []);
 
-  const excludedDocumentTypes = useMemo(
-    () =>
-      uniqueByType
-        ? documents
-            .map((d) => d.document_type)
-            .filter((type) => type !== "OTHER")
-        : [],
-    [uniqueByType, documents]
-  );
+  const repeatableSet = useMemo(() => new Set(repeatableTypes), [repeatableTypes]);
+
+  const excludedDocumentTypes = useMemo(() => {
+    const uniqueUploaded = uniqueByType
+      ? documents
+          .map((d) => d.document_type)
+          .filter((type) => !repeatableSet.has(type))
+      : [];
+    return Array.from(new Set([...alwaysExcludeTypes, ...uniqueUploaded]));
+  }, [uniqueByType, documents, repeatableSet, alwaysExcludeTypes]);
 
   function handleFileSelect(file: File | null) {
     setError(null);
@@ -183,7 +188,7 @@ export default function DocumentUploadPanel({
           uploadedDoc,
           ...prev.filter(
             (d) =>
-              d.document_type === "OTHER" ||
+              repeatableSet.has(d.document_type) ||
               d.document_type !== uploadedDoc.document_type
           ),
         ]);
