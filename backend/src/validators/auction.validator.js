@@ -11,7 +11,7 @@ export const participationIdParamSchema = z.object({
 const AUCTION_TYPES = ["Open-bid", "First-price sealed", "Second-price sealed", "Buy Now"];
 
 export const createAuctionSchema = z.object({
-    product_request_id: z.coerce.number().int().positive(),
+    product_id: z.coerce.number().int().positive(),
     auction_type: z.enum(AUCTION_TYPES),
     base_price: z.number().positive("base_price must be greater than 0"),
     minimum_bid_increment: z.number().min(0).default(0),

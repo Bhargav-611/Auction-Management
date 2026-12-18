@@ -29,8 +29,7 @@ export const findPublicAuctions = async ({ status, category_id, auction_type, se
     const countRes = await pool.query(
         `SELECT COUNT(*)::int AS total
          FROM auctions a
-         JOIN product_requests pr ON pr.product_request_id = a.product_request_id
-         JOIN products p ON p.product_id = pr.product_id
+         JOIN products p ON p.product_id = a.product_id
          JOIN categories c ON c.category_id = p.category_id
          ${whereSql}`,
         values
@@ -43,6 +42,7 @@ export const findPublicAuctions = async ({ status, category_id, auction_type, se
         `
         SELECT
             a.auction_id,
+            a.product_id,
             a.auction_type,
             a.base_price,
             a.minimum_bid_increment,
@@ -69,9 +69,15 @@ export const findPublicAuctions = async ({ status, category_id, auction_type, se
                 ELSE NULL
             END AS current_highest_bid
         FROM auctions a
-        JOIN product_requests pr ON pr.product_request_id = a.product_request_id
-        JOIN products p ON p.product_id = pr.product_id
+        JOIN products p ON p.product_id = a.product_id
         JOIN categories c ON c.category_id = p.category_id
+        LEFT JOIN LATERAL (
+            SELECT pr.estimated_min_price, pr.estimated_max_price
+            FROM product_requests pr
+            WHERE pr.product_id = p.product_id AND pr.deleted_at IS NULL
+            ORDER BY (pr.expert_decision = 'APPROVED') DESC, pr.product_request_id DESC
+            LIMIT 1
+        ) pr ON TRUE
         ${whereSql}
         ORDER BY CASE a.status WHEN 'LIVE' THEN 0 WHEN 'UPCOMING' THEN 1 ELSE 2 END, a.start_time ASC
         LIMIT $${values.length - 1} OFFSET $${values.length}
@@ -101,8 +107,7 @@ export const findPastSales = async ({ category_id, search, page = 1, limit = 20 
         `SELECT COUNT(*)::int AS total
          FROM results r
          JOIN auctions a ON a.auction_id = r.auction_id
-         JOIN product_requests pr ON pr.product_request_id = a.product_request_id
-         JOIN products p ON p.product_id = pr.product_id
+         JOIN products p ON p.product_id = a.product_id
          JOIN categories c ON c.category_id = p.category_id
          ${whereSql}`,
         values
@@ -128,8 +133,7 @@ export const findPastSales = async ({ category_id, search, page = 1, limit = 20 
             c.category_name
         FROM results r
         JOIN auctions a ON a.auction_id = r.auction_id
-        JOIN product_requests pr ON pr.product_request_id = a.product_request_id
-        JOIN products p ON p.product_id = pr.product_id
+        JOIN products p ON p.product_id = a.product_id
         JOIN categories c ON c.category_id = p.category_id
         ${whereSql}
         ORDER BY r.created_at DESC
@@ -161,8 +165,7 @@ export const findBySellerId = async (sellerId, { status } = {}) => {
             (SELECT COUNT(*)::int FROM participants part WHERE part.auction_id = a.auction_id AND part.status IN ('ACTIVE', 'WINNER', 'LOST')) AS participant_count,
             (SELECT COUNT(*)::int FROM bids b WHERE b.auction_id = a.auction_id) AS bid_count
         FROM auctions a
-        JOIN product_requests pr ON pr.product_request_id = a.product_request_id
-        JOIN products p ON p.product_id = pr.product_id
+        JOIN products p ON p.product_id = a.product_id
         JOIN categories c ON c.category_id = p.category_id
         WHERE ${conditions.join(" AND ")}
         ORDER BY a.auction_id DESC
@@ -172,12 +175,12 @@ export const findBySellerId = async (sellerId, { status } = {}) => {
     return res.rows;
 };
 
-export const findById = async (auctionId) => {
-    const res = await pool.query(
+export const findById = async (auctionId, db = pool) => {
+    const res = await db.query(
         `
         SELECT
             a.*,
-            pr.product_id,
+            pr.product_request_id,
             pr.expert_id,
             pr.estimated_min_price,
             pr.estimated_max_price,
@@ -194,16 +197,23 @@ export const findById = async (auctionId) => {
             p.condition,
             p.status AS product_status,
             p.listed AS product_listed,
-            p.cooldown_until,
+            p.reauction_allowed_at,
             u.username AS seller_username,
             (SELECT COUNT(*)::int FROM participants part WHERE part.auction_id = a.auction_id AND part.status IN ('ACTIVE', 'WINNER', 'LOST')) AS participant_count,
             (SELECT COUNT(*)::int FROM bids b WHERE b.auction_id = a.auction_id) AS bid_count,
             (SELECT MAX(b.bid_amount) FROM bids b WHERE b.auction_id = a.auction_id) AS highest_bid
         FROM auctions a
-        JOIN product_requests pr ON pr.product_request_id = a.product_request_id
-        JOIN products p ON p.product_id = pr.product_id
+        JOIN products p ON p.product_id = a.product_id
         JOIN categories c ON c.category_id = p.category_id
         JOIN users u ON u.user_id = p.user_id
+        LEFT JOIN LATERAL (
+            SELECT pr.product_request_id, pr.expert_id, pr.estimated_min_price, pr.estimated_max_price,
+                   pr.expert_decision, pr.remarks
+            FROM product_requests pr
+            WHERE pr.product_id = p.product_id AND pr.deleted_at IS NULL
+            ORDER BY (pr.expert_decision = 'APPROVED') DESC, pr.product_request_id DESC
+            LIMIT 1
+        ) pr ON TRUE
         LEFT JOIN experts e ON e.expert_id = pr.expert_id
         WHERE a.auction_id = $1 AND a.deleted_at IS NULL AND p.deleted_at IS NULL
         LIMIT 1
@@ -213,11 +223,11 @@ export const findById = async (auctionId) => {
     return res.rows[0] || null;
 };
 
-export const createAuction = async (data) => {
-    const res = await pool.query(
+export const createAuction = async (data, db = pool) => {
+    const res = await db.query(
         `
         INSERT INTO auctions (
-            product_request_id, auction_type, base_price, minimum_bid_increment,
+            product_id, auction_type, base_price, minimum_bid_increment,
             maximum_bid_limit, start_time, end_time, proxy_bidding_enabled,
             buy_now_enabled, buy_now_price, anti_sniping_enabled,
             anti_sniping_seconds, extending_seconds, security_deposit_percentage,
@@ -228,7 +238,7 @@ export const createAuction = async (data) => {
         RETURNING *
         `,
         [
-            data.product_request_id,
+            data.product_id,
             data.auction_type,
             data.base_price,
             data.minimum_bid_increment ?? 0,
@@ -248,7 +258,7 @@ export const createAuction = async (data) => {
             data.payment_deadline_hours ?? 48,
         ]
     );
-    return findById(res.rows[0].auction_id);
+    return findById(res.rows[0].auction_id, db);
 };
 
 export const updateAuction = async (auctionId, updates) => {
@@ -331,8 +341,7 @@ export const findAllAdmin = async ({ status, search, page = 1, limit = 20 }) => 
     const countRes = await pool.query(
         `SELECT COUNT(*)::int AS total
          FROM auctions a
-         JOIN product_requests pr ON pr.product_request_id = a.product_request_id
-         JOIN products p ON p.product_id = pr.product_id
+         JOIN products p ON p.product_id = a.product_id
          JOIN users u ON u.user_id = p.user_id
          ${whereSql}`,
         values
@@ -352,8 +361,7 @@ export const findAllAdmin = async ({ status, search, page = 1, limit = 20 }) => 
             (SELECT COUNT(*)::int FROM participants part WHERE part.auction_id = a.auction_id AND part.status <> 'CANCELLED') AS participant_count,
             (SELECT COUNT(*)::int FROM bids b WHERE b.auction_id = a.auction_id) AS bid_count
         FROM auctions a
-        JOIN product_requests pr ON pr.product_request_id = a.product_request_id
-        JOIN products p ON p.product_id = pr.product_id
+        JOIN products p ON p.product_id = a.product_id
         JOIN users u ON u.user_id = p.user_id
         JOIN categories c ON c.category_id = p.category_id
         ${whereSql}
@@ -373,8 +381,7 @@ export const findParticipantById = async (participantId) => {
                p.title AS product_title, u.username, u.legal_first_name, u.legal_last_name
         FROM participants part
         JOIN auctions a ON a.auction_id = part.auction_id
-        JOIN product_requests pr ON pr.product_request_id = a.product_request_id
-        JOIN products p ON p.product_id = pr.product_id
+        JOIN products p ON p.product_id = a.product_id
         JOIN users u ON u.user_id = part.user_id
         WHERE part.participant_id = $1
         LIMIT 1
@@ -406,8 +413,7 @@ export const findParticipationsByUserId = async (userId) => {
             c.category_name
         FROM participants part
         JOIN auctions a ON a.auction_id = part.auction_id
-        JOIN product_requests pr ON pr.product_request_id = a.product_request_id
-        JOIN products p ON p.product_id = pr.product_id
+        JOIN products p ON p.product_id = a.product_id
         JOIN categories c ON c.category_id = p.category_id
         WHERE part.user_id = $1 AND a.deleted_at IS NULL
         ORDER BY part.participant_id DESC
@@ -492,8 +498,7 @@ export const findBidsByUserId = async (userId) => {
         FROM bids b
         JOIN participants part ON part.participant_id = b.participant_id
         JOIN auctions a ON a.auction_id = b.auction_id
-        JOIN product_requests pr ON pr.product_request_id = a.product_request_id
-        JOIN products p ON p.product_id = pr.product_id
+        JOIN products p ON p.product_id = a.product_id
         WHERE part.user_id = $1 AND a.deleted_at IS NULL
         ORDER BY b.bid_time DESC
         `,

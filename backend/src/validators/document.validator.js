@@ -54,4 +54,20 @@ export const uploadDocumentSchema = z.object({
             message: `Document type '${data.document_type}' is not valid for entity '${data.entity_name}'`,
         });
     }
+
+    if (data.entity_name === "PRODUCT" && data.document_type === "EXPERT_VERIFICATION_REPORT") {
+        ctx.addIssue({
+            code: "custom",
+            path: ["document_type"],
+            message: "Users cannot upload EXPERT_VERIFICATION_REPORT for products",
+        });
+    }
+
+    if (data.entity_name === "PRODUCT_REQUEST" && data.document_type !== "EXPERT_VERIFICATION_REPORT") {
+        ctx.addIssue({
+            code: "custom",
+            path: ["document_type"],
+            message: "Only EXPERT_VERIFICATION_REPORT is allowed for expert verification requests",
+        });
+    }
 });

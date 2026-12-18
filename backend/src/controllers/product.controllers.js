@@ -231,7 +231,7 @@ export const requestVerification = async (req, res, next) => {
             if (Number(product.remaining_resubmissions) <= 0) {
                 throw new AppError("Maximum product resubmission attempts exceeded", 403);
             }
-            if (product.cooldown_until && new Date(product.cooldown_until) > new Date()) {
+            if (product.reauction_allowed_at && new Date(product.reauction_allowed_at) > new Date()) {
                 throw new AppError("Product is currently in cooldown period before resubmission", 409);
             }
         }

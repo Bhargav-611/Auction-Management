@@ -115,139 +115,6 @@ function validateProxyBidRules({ auction, currentHigh, challenger, targetBid }) 
     return true;
 }
 
-/**
- * Settle any pending pre-deadline proxy bids inside an active finalization transaction
- * so bidders with valid proxy maximums registered before end_time are not disadvantaged
- * by the asynchronous 1–2s proxy pacing delay near auction closing time.
- */
-async function settlePendingProxyBidsOnCloseTx(client, auction, { io = null, pendingEvents = null } = {}) {
-    if (!auction.proxy_bidding_enabled || auction.auction_type !== "Open-bid") {
-        return;
-    }
-
-    const highRes = await client.query(
-        `SELECT b.bid_id, b.participant_id, b.bid_amount, p.user_id AS bidder_user_id
-         FROM bids b
-         JOIN participants p ON p.participant_id = b.participant_id
-         WHERE b.auction_id = $1
-         ORDER BY b.bid_amount DESC, b.bid_time ASC
-         LIMIT 1`,
-        [auction.auction_id]
-    );
-    let currentHigh = highRes.rows[0] || null;
-
-    const proxyRes = await client.query(
-        `SELECT participant_id, user_id, max_proxy_bid_price, updated_at, created_at
-         FROM participants
-         WHERE auction_id = $1
-           AND status = 'ACTIVE'
-           AND proxy_bidding_enabled = TRUE
-           AND max_proxy_bid_price IS NOT NULL
-           AND user_id <> $2
-           AND (updated_at IS NULL OR updated_at <= $3)
-         ORDER BY max_proxy_bid_price DESC, created_at ASC
-         FOR UPDATE`,
-        [auction.auction_id, auction.seller_id, auction.end_time]
-    );
-    const candidates = proxyRes.rows;
-    if (candidates.length === 0) return;
-
-    const step = getEffectiveStep(auction);
-    const basePrice = roundCurrency(Number(auction.base_price));
-    const maxLimit = getEffectiveMaxLimit(auction);
-
-    const p1 = candidates[0];
-    const p2 = candidates[1] || null;
-    const cap1 = Math.min(Number(p1.max_proxy_bid_price), maxLimit);
-    const cap2 = p2 ? Math.min(Number(p2.max_proxy_bid_price), maxLimit) : -Infinity;
-
-    let virtualAmount = currentHigh ? Number(currentHigh.bid_amount) : roundCurrency(basePrice - step);
-    let virtualHolderId = currentHigh ? String(currentHigh.participant_id) : null;
-
-    // Fast-forward large proxy battles by an even number of alternating rounds to preserve parity cleanly
-    if (p2 && cap2 >= virtualAmount + step && cap1 >= virtualAmount + step) {
-        const totalStepsToCap2 = Math.floor((cap2 - virtualAmount) / step);
-        if (totalStepsToCap2 > 20) {
-            let jumpSteps = totalStepsToCap2 - 4;
-            jumpSteps -= jumpSteps % 2;
-            if (jumpSteps >= 2) {
-                virtualAmount = roundCurrency(virtualAmount + jumpSteps * step);
-                if (virtualHolderId !== String(p1.participant_id)) {
-                    virtualHolderId = String(p2.participant_id);
-                }
-            }
-        }
-    }
-
-    for (let round = 0; round < 30; round += 1) {
-        const minRequired = currentHigh || virtualHolderId !== null
-            ? roundCurrency(virtualAmount + step)
-            : basePrice;
-
-        if (minRequired > maxLimit) break;
-
-        const challenger = candidates.find(
-            (c) =>
-                (virtualHolderId === null || String(c.participant_id) !== virtualHolderId) &&
-                Number(c.max_proxy_bid_price) >= minRequired
-        );
-        if (!challenger) break;
-
-        const syntheticCurrent =
-            virtualHolderId !== null
-                ? { participant_id: virtualHolderId, bid_amount: virtualAmount }
-                : null;
-        if (!validateProxyBidRules({ auction, currentHigh: syntheticCurrent, challenger, targetBid: minRequired })) {
-            break;
-        }
-
-        const prevBidderUserId = currentHigh?.bidder_user_id || null;
-        const prevParticipantId = currentHigh?.participant_id || null;
-
-        const bidInsert = await client.query(
-            `INSERT INTO bids (auction_id, participant_id, bid_amount, bid_type)
-             VALUES ($1, $2, $3, 'PROXY')
-             RETURNING *`,
-            [auction.auction_id, challenger.participant_id, minRequired]
-        );
-        const newBid = bidInsert.rows[0];
-
-        if (
-            prevBidderUserId &&
-            prevParticipantId &&
-            String(prevParticipantId) !== String(challenger.participant_id)
-        ) {
-            pushOrEmit(io, pendingEvents, {
-                room: `user:${prevBidderUserId}`,
-                event: "bid:outbid",
-                payload: {
-                    auction_id: auction.auction_id,
-                    new_highest_bid: Number(newBid.bid_amount),
-                },
-            });
-        }
-
-        pushOrEmit(io, pendingEvents, {
-            room: `auction:${auction.auction_id}`,
-            event: "bid:placed",
-            payload: {
-                auction_id: auction.auction_id,
-                bid_id: newBid.bid_id,
-                bid_amount: Number(newBid.bid_amount),
-                bid_type: newBid.bid_type,
-                bid_time: newBid.bid_time,
-            },
-        });
-
-        currentHigh = {
-            ...newBid,
-            bidder_user_id: challenger.user_id,
-        };
-        virtualAmount = Number(newBid.bid_amount);
-        virtualHolderId = String(challenger.participant_id);
-    }
-}
-
 export async function finalizeAuctionTx(
     client,
     auctionId,
@@ -257,13 +124,11 @@ export async function finalizeAuctionTx(
         `
         SELECT
             a.*,
-            pr.product_id,
             p.user_id AS seller_id,
             p.category_id,
             p.title AS product_title
         FROM auctions a
-        JOIN product_requests pr ON pr.product_request_id = a.product_request_id
-        JOIN products p ON p.product_id = pr.product_id
+        JOIN products p ON p.product_id = a.product_id
         WHERE a.auction_id = $1 AND a.deleted_at IS NULL
         FOR UPDATE OF a
         `,
@@ -278,10 +143,6 @@ export async function finalizeAuctionTx(
             [auctionId]
         );
         return existingRes.rows[0] || null;
-    }
-
-    if (!buyNowBid) {
-        await settlePendingProxyBidsOnCloseTx(client, auction, { io, pendingEvents });
     }
 
     let winningParticipantId = null;
@@ -582,8 +443,7 @@ export async function executeSingleProxyBidStep(auctionId, io = null) {
         const aucRes = await client.query(
             `SELECT a.*, p.user_id AS seller_id, p.title AS product_title
              FROM auctions a
-             JOIN product_requests pr ON pr.product_request_id = a.product_request_id
-             JOIN products p ON p.product_id = pr.product_id
+             JOIN products p ON p.product_id = a.product_id
              WHERE a.auction_id = $1 AND a.deleted_at IS NULL
              FOR UPDATE OF a`,
             [auctionId]
@@ -628,14 +488,16 @@ export async function executeSingleProxyBidStep(auctionId, io = null) {
         }
 
         const proxyRes = await client.query(
-            `SELECT participant_id, user_id, max_proxy_bid_price, updated_at, created_at
-             FROM participants
-             WHERE auction_id = $1
-               AND status = 'ACTIVE'
-               AND proxy_bidding_enabled = TRUE
-               AND max_proxy_bid_price IS NOT NULL
-             ORDER BY max_proxy_bid_price DESC, created_at ASC
-             FOR UPDATE`,
+            `SELECT part.participant_id, part.user_id, u.username AS bidder_username,
+                    part.max_proxy_bid_price, part.updated_at, part.created_at
+             FROM participants part
+             JOIN users u ON u.user_id = part.user_id
+             WHERE part.auction_id = $1
+               AND part.status = 'ACTIVE'
+               AND part.proxy_bidding_enabled = TRUE
+               AND part.max_proxy_bid_price IS NOT NULL
+             ORDER BY part.max_proxy_bid_price DESC, part.created_at ASC
+             FOR UPDATE OF part`,
             [auction.auction_id]
         );
 
@@ -672,6 +534,9 @@ export async function executeSingleProxyBidStep(auctionId, io = null) {
             payload: {
                 auction_id: auction.auction_id,
                 bid_id: newBid.bid_id,
+                participant_id: newBid.participant_id,
+                user_id: challenger.user_id,
+                bidder_username: challenger.bidder_username,
                 bid_amount: Number(newBid.bid_amount),
                 bid_type: newBid.bid_type,
                 bid_time: newBid.bid_time,
@@ -820,7 +685,7 @@ export async function syncAuctionStatuses(io = null) {
             }
         }
 
-        // 2. End due LIVE auctions (fairly settling any pending pre-deadline proxy bids inside finalizeAuctionTx)
+        // 2. End due LIVE auctions using the highest recorded bid at closing time
         const toEnd = await client.query(
             `SELECT auction_id
              FROM auctions

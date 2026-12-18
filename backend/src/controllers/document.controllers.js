@@ -120,6 +120,35 @@ export const uploadDocument = async (req, res, next) => {
             }
         }
 
+        if (entity_name === "PRODUCT") {
+            if (document_type === "EXPERT_VERIFICATION_REPORT") {
+                throw new AppError(
+                    "Only assigned third-party experts can submit an Expert Verification Report",
+                    403
+                );
+            }
+            if (!["PRODUCT_IMAGE", "PRODUCT_VIDEO"].includes(document_type)) {
+                const existingDoc = await documentRepository.findByEntityAndType(
+                    entity_name,
+                    entity_id,
+                    document_type
+                );
+                if (existingDoc) {
+                    throw new AppError(
+                        `A ${document_type} document has already been uploaded for this product`,
+                        409
+                    );
+                }
+            }
+        }
+
+        if (entity_name === "PRODUCT_REQUEST" && document_type !== "EXPERT_VERIFICATION_REPORT") {
+            throw new AppError(
+                "Experts can only upload EXPERT_VERIFICATION_REPORT documents",
+                403
+            );
+        }
+
         let resolvedLink = document_link;
         if (req.file) {
             const uploaded = await uploadBufferToCloudinary(req.file.buffer, {
@@ -189,7 +218,11 @@ export const accessDocument = async (req, res, next) => {
         const isAdmin = req.user.role === "ADMIN";
         const isUploader = doc.user_id && String(doc.user_id) === String(req.user.user_id);
 
-        if (!isAdmin && !isUploader) {
+        const isPublicAuctionDisplayDoc =
+            (doc.entity_name === "PRODUCT" && ["PRODUCT_IMAGE", "PRODUCT_VIDEO"].includes(doc.document_type)) ||
+            (doc.entity_name === "PRODUCT_REQUEST" && doc.document_type === "EXPERT_VERIFICATION_REPORT");
+
+        if (!isAdmin && !isUploader && !isPublicAuctionDisplayDoc) {
             await assertEntityAccess(doc.entity_name, doc.entity_id, req.user);
         }
 

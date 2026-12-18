@@ -48,8 +48,7 @@ export function configureSocketServer(io) {
                 const res = await pool.query(
                     `SELECT a.auction_id, a.status, p.user_id AS seller_id
                      FROM auctions a
-                     JOIN product_requests pr ON pr.product_request_id = a.product_request_id
-                     JOIN products p ON p.product_id = pr.product_id
+                     JOIN products p ON p.product_id = a.product_id
                      WHERE a.auction_id = $1 AND a.deleted_at IS NULL LIMIT 1`,
                     [auctionId]
                 );

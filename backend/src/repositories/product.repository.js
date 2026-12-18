@@ -11,7 +11,7 @@ const PRODUCT_COLUMNS = `
     p.description,
     p.condition,
     p.status,
-    p.cooldown_until,
+    p.reauction_allowed_at,
     p.remaining_resubmissions,
     p.listed,
     p.remarks,
@@ -115,8 +115,8 @@ export const findById = async (productId) => {
     return res.rows[0] || null;
 };
 
-export const findProductDocuments = async (productId) => {
-    const res = await pool.query(
+export const findProductDocuments = async (productId, { includeExpertReports = false } = {}) => {
+    const productDocsRes = await pool.query(
         `
         SELECT document_id, entity_name, entity_id, document_type, document_link, created_at
         FROM documents
@@ -125,7 +125,27 @@ export const findProductDocuments = async (productId) => {
         `,
         [productId]
     );
-    return res.rows;
+
+    if (!includeExpertReports) {
+        return productDocsRes.rows;
+    }
+
+    const expertDocsRes = await pool.query(
+        `
+        SELECT d.document_id, d.entity_name, d.entity_id, d.document_type, d.document_link, d.created_at
+        FROM documents d
+        JOIN product_requests pr ON pr.product_request_id = d.entity_id
+        WHERE d.entity_name = 'PRODUCT_REQUEST'
+          AND pr.product_id = $1
+          AND pr.deleted_at IS NULL
+          AND pr.expert_decision = 'APPROVED'
+          AND d.deleted_at IS NULL
+        ORDER BY d.document_id DESC
+        `,
+        [productId]
+    );
+
+    return [...productDocsRes.rows, ...expertDocsRes.rows];
 };
 
 export const updateProduct = async (productId, updates) => {
@@ -161,10 +181,23 @@ export const hasActiveAuctionForProduct = async (productId) => {
         `
         SELECT a.auction_id
         FROM auctions a
-        JOIN product_requests pr ON pr.product_request_id = a.product_request_id
-        WHERE pr.product_id = $1
+        WHERE a.product_id = $1
           AND a.deleted_at IS NULL
-          AND a.status IN ('UPCOMING', 'LIVE')
+          AND a.status IN ('DRAFT', 'UPCOMING', 'LIVE')
+        LIMIT 1
+        `,
+        [productId]
+    );
+    return Boolean(res.rows[0]);
+};
+
+export const hasAnyAuctionForProduct = async (productId) => {
+    const res = await pool.query(
+        `
+        SELECT a.auction_id
+        FROM auctions a
+        WHERE a.product_id = $1
+          AND a.deleted_at IS NULL
         LIMIT 1
         `,
         [productId]

@@ -6,8 +6,21 @@ const productDocSchema = z.object({
         .trim()
         .transform((v) => v.toUpperCase())
         .refine(
-            (v) => isDocumentTypeValidForCategory(v, "PRODUCT", { allowCommon: true }),
-            "Invalid document type for PRODUCT category"
+            (v) =>
+                v !== "EXPERT_VERIFICATION_REPORT" &&
+                isDocumentTypeValidForCategory(v, "PRODUCT", { allowCommon: true }),
+            "Invalid document type for seller PRODUCT upload"
+        ),
+    document_link: z.string().trim().min(1).max(2048),
+}).strict();
+
+const expertDocSchema = z.object({
+    document_type: z.string()
+        .trim()
+        .transform((v) => v.toUpperCase())
+        .refine(
+            (v) => v === "EXPERT_VERIFICATION_REPORT",
+            "Experts can only upload EXPERT_VERIFICATION_REPORT"
         ),
     document_link: z.string().trim().min(1).max(2048),
 }).strict();
@@ -60,7 +73,7 @@ export const expertSubmitSchema = z.object({
     estimated_min_price: z.number().positive().optional(),
     estimated_max_price: z.number().positive().optional(),
     remarks: z.string().trim().min(3, "Verification remarks are required").max(2000),
-    documents: z.array(productDocSchema).max(10).optional(),
+    documents: z.array(expertDocSchema).max(10).optional(),
 }).strict().superRefine((data, ctx) => {
     if (data.decision === "APPROVED") {
         if (data.estimated_min_price === undefined || data.estimated_max_price === undefined) {

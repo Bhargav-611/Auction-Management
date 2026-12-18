@@ -118,7 +118,7 @@ export const getDashboardStats = async (userId) => {
             (SELECT COUNT(*)::int FROM participants WHERE user_id = $1 AND status = 'WINNER') AS auctions_won,
             (SELECT COUNT(*)::int FROM bids b JOIN participants p ON p.participant_id = b.participant_id WHERE p.user_id = $1) AS total_bids,
             (SELECT COUNT(*)::int FROM orders o JOIN results r ON r.result_id = o.result_id JOIN participants p ON p.participant_id = r.participant_id WHERE p.user_id = $1) AS purchase_orders,
-            (SELECT COUNT(*)::int FROM orders o JOIN results r ON r.result_id = o.result_id JOIN auctions a ON a.auction_id = r.auction_id JOIN product_requests pr ON pr.product_request_id = a.product_request_id JOIN products prod ON prod.product_id = pr.product_id WHERE prod.user_id = $1) AS sale_orders,
+            (SELECT COUNT(*)::int FROM orders o JOIN results r ON r.result_id = o.result_id JOIN auctions a ON a.auction_id = r.auction_id JOIN products prod ON prod.product_id = a.product_id WHERE prod.user_id = $1) AS sale_orders,
             (SELECT COUNT(*)::int FROM watchlists WHERE user_id = $1 AND deleted_at IS NULL) AS watchlist_count,
             (SELECT COUNT(*)::int FROM disputes WHERE (user_raised_by = $1 OR user_respondent_id = $1) AND deleted_at IS NULL AND status NOT IN ('RESOLVED', 'REJECTED')) AS open_disputes,
             (SELECT COUNT(*)::int FROM notifications WHERE user_id = $1 AND deleted_at IS NULL) AS notifications_count,

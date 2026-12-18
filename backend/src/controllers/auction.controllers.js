@@ -115,7 +115,29 @@ export const getAuctionById = async (req, res, next) => {
             throw new AppError("Auction not found", 404);
         }
 
-        const documents = await productRepository.findProductDocuments(auction.product_id);
+        const [allDocuments, result] = await Promise.all([
+            productRepository.findProductDocuments(auction.product_id, { includeExpertReports: true }),
+            auction.status === "COMPLETED"
+                ? auctionRepository.findResultByAuctionId(auction.auction_id)
+                : Promise.resolve(null),
+        ]);
+
+        const isWinner = Boolean(
+            req.user &&
+                result &&
+                result.result_status === "SOLD" &&
+                String(result.winner_user_id) === String(req.user.user_id)
+        );
+        const canViewAllDocuments = Boolean(isAdmin || isOwner || isWinner);
+        const PUBLIC_LOT_DOC_TYPES = new Set([
+            "PRODUCT_IMAGE",
+            "PRODUCT_VIDEO",
+            "EXPERT_VERIFICATION_REPORT",
+        ]);
+        const documents = canViewAllDocuments
+            ? allDocuments
+            : allDocuments.filter((d) => PUBLIC_LOT_DOC_TYPES.has(d.document_type));
+
         const showHighestBid =
             auction.auction_type === "Open-bid" ||
             auction.status === "COMPLETED" ||
@@ -127,6 +149,7 @@ export const getAuctionById = async (req, res, next) => {
             success: true,
             data: {
                 ...rest,
+                winner_user_id: result?.winner_user_id ?? null,
                 highest_bid: showHighestBid ? highest_bid : null,
                 documents,
             },
@@ -136,29 +159,98 @@ export const getAuctionById = async (req, res, next) => {
     }
 };
 
-export const createAuction = async (req, res, next) => {
-    try {
-        const verification = await productRepository.findVerificationRequestById(
-            req.body.product_request_id
+async function lockAndValidateProductForAuctionTx(
+    client,
+    productId,
+    sellerId,
+    { mode = "create", expectedLatestAuctionId = null } = {}
+) {
+    const prodRes = await client.query(
+        "SELECT * FROM products WHERE product_id = $1 AND deleted_at IS NULL FOR UPDATE",
+        [productId]
+    );
+    const product = prodRes.rows[0];
+    if (!product) {
+        throw new AppError("Product not found", 404);
+    }
+    if (String(product.user_id) !== String(sellerId)) {
+        throw new AppError("Forbidden: you do not own this product", 403);
+    }
+    if (product.status !== "APPROVED" || !product.listed) {
+        throw new AppError("Only expert-approved and listed products can be configured for auction", 409);
+    }
+
+    const reqRes = await client.query(
+        `SELECT product_request_id
+         FROM product_requests
+         WHERE product_id = $1 AND deleted_at IS NULL AND expert_decision = 'APPROVED'
+         ORDER BY product_request_id DESC
+         LIMIT 1`,
+        [productId]
+    );
+    if (!reqRes.rows[0]) {
+        throw new AppError("Only expert-approved products can be configured for auction", 409);
+    }
+
+    if (product.reauction_allowed_at && new Date(product.reauction_allowed_at) > new Date()) {
+        throw new AppError(
+            `Reauction cooldown active until ${new Date(product.reauction_allowed_at).toISOString()}`,
+            409
         );
-        if (!verification) {
-            throw new AppError("Product verification request not found", 404);
-        }
-        if (String(verification.seller_id) !== String(req.user.user_id)) {
-            throw new AppError("Forbidden: you do not own this product", 403);
-        }
-        if (verification.expert_decision !== "APPROVED" || verification.product_status !== "APPROVED") {
-            throw new AppError("Only expert-approved products can be configured for auction", 409);
-        }
+    }
 
-        const hasActive = await productRepository.hasActiveAuctionForProduct(verification.product_id);
-        if (hasActive) {
-            throw new AppError("An upcoming or live auction already exists for this product", 409);
-        }
+    const existingRes = await client.query(
+        `SELECT a.auction_id, a.status, r.result_status
+         FROM auctions a
+         LEFT JOIN results r ON r.auction_id = a.auction_id
+         WHERE a.product_id = $1 AND a.deleted_at IS NULL
+         ORDER BY a.auction_id DESC`,
+        [productId]
+    );
+    const existingAuctions = existingRes.rows;
 
+    if (existingAuctions.some((row) => ["DRAFT", "UPCOMING", "LIVE"].includes(row.status))) {
+        throw new AppError("An open auction already exists for this product", 409);
+    }
+    if (existingAuctions.some((row) => row.result_status === "SOLD")) {
+        throw new AppError("This product has already been sold and cannot be auctioned again", 409);
+    }
+    if (mode === "create" && existingAuctions.length > 0) {
+        throw new AppError(
+            "An auction already exists for this product. Use re-auction on your latest unsold or cancelled auction instead.",
+            409
+        );
+    }
+    if (
+        mode === "reauction" &&
+        expectedLatestAuctionId !== null &&
+        existingAuctions[0] &&
+        String(existingAuctions[0].auction_id) !== String(expectedLatestAuctionId)
+    ) {
+        throw new AppError("Only the latest auction for this product can be reauctioned", 409);
+    }
+
+    return product;
+}
+
+export const createAuction = async (req, res, next) => {
+    const client = await pool.connect();
+    try {
         await validateScheduleRules(req.body.start_time, req.body.end_time);
 
-        const auction = await auctionRepository.createAuction(req.body);
+        await client.query("BEGIN");
+        const product = await lockAndValidateProductForAuctionTx(
+            client,
+            req.body.product_id,
+            req.user.user_id,
+            { mode: "create" }
+        );
+
+        const auction = await auctionRepository.createAuction(
+            { ...req.body, product_id: product.product_id },
+            client
+        );
+        await client.query("COMMIT");
 
         recordAudit({
             actorId: req.user.user_id,
@@ -175,7 +267,13 @@ export const createAuction = async (req, res, next) => {
             data: auction,
         });
     } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        if (error?.code === "23505" && error?.constraint === "idx_auctions_one_open_per_product") {
+            return next(new AppError("An open auction already exists for this product", 409));
+        }
         return next(error);
+    } finally {
+        client.release();
     }
 };
 
@@ -230,7 +328,7 @@ export const publishAuction = async (req, res, next) => {
         if (!auction.product_listed || auction.product_status !== "APPROVED") {
             throw new AppError("Product must be approved and listed to publish an auction", 409);
         }
-        if (auction.cooldown_until && new Date(auction.cooldown_until) > new Date()) {
+        if (auction.reauction_allowed_at && new Date(auction.reauction_allowed_at) > new Date()) {
             throw new AppError("Product is under 24-hour reauction cooldown", 409);
         }
         if (new Date(auction.end_time) <= new Date()) {
@@ -280,10 +378,9 @@ async function cancelAndRefundAuctionTx(auctionId, reason, io) {
     try {
         await client.query("BEGIN");
         const aucRes = await client.query(
-            `SELECT a.*, p.product_id, p.user_id AS seller_id, p.title AS product_title
+            `SELECT a.*, p.user_id AS seller_id, p.title AS product_title
              FROM auctions a
-             JOIN product_requests pr ON pr.product_request_id = a.product_request_id
-             JOIN products p ON p.product_id = pr.product_id
+             JOIN products p ON p.product_id = a.product_id
              WHERE a.auction_id = $1 AND a.deleted_at IS NULL
              FOR UPDATE OF a`,
             [auctionId]
@@ -373,7 +470,7 @@ export const cancelAuction = async (req, res, next) => {
         if (auction.status === "UPCOMING") {
             await pool.query(
                 `UPDATE products
-                 SET cooldown_until = NOW() + ($1 || ' hours')::interval, updated_at = NOW()
+                 SET reauction_allowed_at = NOW() + ($1 || ' hours')::interval, updated_at = NOW()
                  WHERE product_id = $2`,
                 [String(cooldownHours), auction.product_id]
             );
@@ -401,6 +498,7 @@ export const cancelAuction = async (req, res, next) => {
 };
 
 export const reauction = async (req, res, next) => {
+    const client = await pool.connect();
     try {
         await syncAuctionStatuses(req.app.get("io"));
 
@@ -420,23 +518,26 @@ export const reauction = async (req, res, next) => {
                 throw new AppError("Sold auctions cannot be reauctioned", 409);
             }
         }
-        if (prev.cooldown_until && new Date(prev.cooldown_until) > new Date()) {
+        if (prev.reauction_allowed_at && new Date(prev.reauction_allowed_at) > new Date()) {
             throw new AppError(
-                `Reauction cooldown active until ${new Date(prev.cooldown_until).toISOString()}`,
+                `Reauction cooldown active until ${new Date(prev.reauction_allowed_at).toISOString()}`,
                 409
             );
         }
 
-        const hasActive = await productRepository.hasActiveAuctionForProduct(prev.product_id);
-        if (hasActive) {
-            throw new AppError("An upcoming or live auction already exists for this product", 409);
-        }
-
         await validateScheduleRules(req.body.start_time, req.body.end_time);
+
+        await client.query("BEGIN");
+        await lockAndValidateProductForAuctionTx(
+            client,
+            prev.product_id,
+            req.user.user_id,
+            { mode: "reauction", expectedLatestAuctionId: prev.auction_id }
+        );
 
         const nextBase = req.body.base_price ?? Number(prev.base_price);
         const created = await auctionRepository.createAuction({
-            product_request_id: prev.product_request_id,
+            product_id: prev.product_id,
             auction_type: prev.auction_type,
             base_price: nextBase,
             minimum_bid_increment: Number(prev.minimum_bid_increment),
@@ -454,7 +555,8 @@ export const reauction = async (req, res, next) => {
             price_reduction_enabled: prev.price_reduction_enabled,
             price_reduction_percentage: prev.price_reduction_percentage ? Number(prev.price_reduction_percentage) : null,
             payment_deadline_hours: prev.payment_deadline_hours,
-        });
+        }, client);
+        await client.query("COMMIT");
 
         return res.status(201).json({
             success: true,
@@ -462,7 +564,13 @@ export const reauction = async (req, res, next) => {
             data: created,
         });
     } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        if (error?.code === "23505" && error?.constraint === "idx_auctions_one_open_per_product") {
+            return next(new AppError("An open auction already exists for this product", 409));
+        }
         return next(error);
+    } finally {
+        client.release();
     }
 };
 
@@ -589,8 +697,7 @@ export const joinAuction = async (req, res, next) => {
         const aucRes = await client.query(
             `SELECT a.*, p.user_id AS seller_id, p.title AS product_title
              FROM auctions a
-             JOIN product_requests pr ON pr.product_request_id = a.product_request_id
-             JOIN products p ON p.product_id = pr.product_id
+             JOIN products p ON p.product_id = a.product_id
              WHERE a.auction_id = $1 AND a.deleted_at IS NULL
              FOR UPDATE OF a`,
             [req.params.id]
@@ -885,8 +992,7 @@ export const placeBid = async (req, res, next) => {
         const aucRes = await client.query(
             `SELECT a.*, p.user_id AS seller_id
              FROM auctions a
-             JOIN product_requests pr ON pr.product_request_id = a.product_request_id
-             JOIN products p ON p.product_id = pr.product_id
+             JOIN products p ON p.product_id = a.product_id
              WHERE a.auction_id = $1 AND a.deleted_at IS NULL
              FOR UPDATE OF a`,
             [req.params.id]
@@ -979,6 +1085,9 @@ export const placeBid = async (req, res, next) => {
                 payload: {
                     auction_id: auction.auction_id,
                     bid_id: newBid.bid_id,
+                    participant_id: newBid.participant_id,
+                    user_id: req.user.user_id,
+                    bidder_username: req.user.username,
                     bid_amount: Number(newBid.bid_amount),
                     bid_type: newBid.bid_type,
                     bid_time: newBid.bid_time,
@@ -1008,7 +1117,11 @@ export const placeBid = async (req, res, next) => {
         return res.status(201).json({
             success: true,
             message: "Bid placed successfully",
-            data: newBid,
+            data: {
+                ...newBid,
+                user_id: req.user.user_id,
+                bidder_username: req.user.username,
+            },
         });
     } catch (error) {
         if (!committed) {
@@ -1122,8 +1235,7 @@ export const buyNow = async (req, res, next) => {
         const aucRes = await client.query(
             `SELECT a.*, p.user_id AS seller_id
              FROM auctions a
-             JOIN product_requests pr ON pr.product_request_id = a.product_request_id
-             JOIN products p ON p.product_id = pr.product_id
+             JOIN products p ON p.product_id = a.product_id
              WHERE a.auction_id = $1 AND a.deleted_at IS NULL
              FOR UPDATE OF a`,
             [req.params.id]

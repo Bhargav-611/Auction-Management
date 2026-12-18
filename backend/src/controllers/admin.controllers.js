@@ -278,8 +278,7 @@ export const getReports = async (req, res, next) => {
                     COALESCE(SUM(o.commission_amount), 0)::numeric(14,2) AS commission_earned
                 FROM categories c
                 LEFT JOIN products p ON p.category_id = c.category_id AND p.deleted_at IS NULL
-                LEFT JOIN product_requests pr ON pr.product_id = p.product_id
-                LEFT JOIN auctions a ON a.product_request_id = pr.product_request_id
+                LEFT JOIN auctions a ON a.product_id = p.product_id AND a.deleted_at IS NULL
                 LEFT JOIN results r ON r.auction_id = a.auction_id
                 LEFT JOIN orders o ON o.result_id = r.result_id
                 WHERE c.deleted_at IS NULL

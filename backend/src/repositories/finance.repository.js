@@ -32,8 +32,7 @@ export const findUserTransactions = async (userId, { types = null, excludeTypes 
         SELECT t.*, p.title AS product_title
         FROM transactions t
         LEFT JOIN auctions a ON a.auction_id = t.auction_id
-        LEFT JOIN product_requests pr ON pr.product_request_id = a.product_request_id
-        LEFT JOIN products p ON p.product_id = pr.product_id
+        LEFT JOIN products p ON p.product_id = a.product_id
         WHERE ${conditions.join(" AND ")}
         ORDER BY t.transaction_id DESC
         `,
@@ -113,8 +112,7 @@ export const findOrderById = async (orderId) => {
         JOIN participants buyer ON buyer.participant_id = r.participant_id
         JOIN users bu ON bu.user_id = buyer.user_id
         JOIN auctions a ON a.auction_id = r.auction_id
-        JOIN product_requests pr ON pr.product_request_id = a.product_request_id
-        JOIN products prod ON prod.product_id = pr.product_id
+        JOIN products prod ON prod.product_id = a.product_id
         JOIN users su ON su.user_id = prod.user_id
         JOIN addresses addr ON addr.address_id = o.address_id
         WHERE o.order_id = $1
@@ -146,8 +144,7 @@ export const findOrdersByUser = async (userId, type = "purchase") => {
         JOIN results r ON r.result_id = o.result_id
         JOIN participants buyer ON buyer.participant_id = r.participant_id
         JOIN auctions a ON a.auction_id = r.auction_id
-        JOIN product_requests pr ON pr.product_request_id = a.product_request_id
-        JOIN products prod ON prod.product_id = pr.product_id
+        JOIN products prod ON prod.product_id = a.product_id
         JOIN addresses addr ON addr.address_id = o.address_id
         WHERE ${filterCol}
         ORDER BY o.order_id DESC
@@ -195,8 +192,7 @@ export const findAdminOrders = async ({ order_status, settlement_status, page = 
         JOIN participants buyer ON buyer.participant_id = r.participant_id
         JOIN users bu ON bu.user_id = buyer.user_id
         JOIN auctions a ON a.auction_id = r.auction_id
-        JOIN product_requests pr ON pr.product_request_id = a.product_request_id
-        JOIN products prod ON prod.product_id = pr.product_id
+        JOIN products prod ON prod.product_id = a.product_id
         JOIN users su ON su.user_id = prod.user_id
         ${whereSql}
         ORDER BY o.order_id DESC
