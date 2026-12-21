@@ -1,5 +1,4 @@
 import pool from "../config/db.js";
-import { recordAudit } from "./auditLogger.js";
 import { createNotification } from "./notifications.js";
 
 const PROXY_MIN_DELAY_MS = 1000;
@@ -240,14 +239,6 @@ export async function finalizeAuctionTx(
             { io, pendingEvents }
         );
 
-        recordAudit({
-            actorName: "System",
-            actorRole: "SYSTEM",
-            action: "AUCTION_FINALIZED_UNSOLD",
-            entityType: "AUCTION",
-            entityId: auctionId,
-        });
-
         pushOrEmit(io, pendingEvents, {
             room: `auction:${auctionId}`,
             event: "auction:ended",
@@ -274,7 +265,7 @@ export async function finalizeAuctionTx(
             auction_id, participant_id, bid_id, sale_price,
             payment_deadline, payment_status, sale_method, result_status
         )
-        VALUES ($1, $2, $3, $4, NOW() + ($5 || ' hours')::interval, $6, $7, 'SOLD')
+        VALUES ($1, $2, $3, $4, NOW() + make_interval(hours => $5), $6, $7, 'SOLD')
         RETURNING *
         `,
         [
@@ -282,7 +273,7 @@ export async function finalizeAuctionTx(
             winningParticipantId,
             winningBidId,
             salePrice,
-            String(deadlineHours),
+            deadlineHours,
             initialPaymentStatus,
             saleMethod,
         ]
@@ -370,15 +361,6 @@ export async function finalizeAuctionTx(
         `Your item sold for ${salePrice}. ${remainingDue > 0 ? "Awaiting buyer's remaining payment before dispatch." : "Payment complete; ready to ship."}`,
         { io, pendingEvents }
     );
-
-    recordAudit({
-        actorName: "System",
-        actorRole: "SYSTEM",
-        action: "AUCTION_FINALIZED_SOLD",
-        entityType: "AUCTION",
-        entityId: auctionId,
-        details: { sale_price: salePrice, sale_method: saleMethod, order_id: createdOrder?.order_id || null },
-    });
 
     pushOrEmit(io, pendingEvents, {
         room: `auction:${auctionId}`,
@@ -661,20 +643,13 @@ export async function syncAuctionStatuses(io = null) {
             const upd = await client.query(
                 `UPDATE auctions
                  SET status = 'LIVE', updated_at = NOW()
-                 WHERE auction_id = $1 AND status = 'UPCOMING'
+                 WHERE auction_id = $1
                  RETURNING auction_id, auction_type, proxy_bidding_enabled`,
                 [row.auction_id]
             );
             const startedAuction = upd.rows[0];
             if (!startedAuction) continue;
 
-            recordAudit({
-                actorName: "System",
-                actorRole: "SYSTEM",
-                action: "AUCTION_AUTO_STARTED",
-                entityType: "AUCTION",
-                entityId: startedAuction.auction_id,
-            });
             if (io) {
                 io.to(`auction:${startedAuction.auction_id}`).emit("auction:started", {
                     auction_id: startedAuction.auction_id,

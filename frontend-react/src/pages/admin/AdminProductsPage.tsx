@@ -96,7 +96,7 @@ export default function AdminProductsPage() {
     <DashboardShell
       user={user}
       pageTitle="Products & Verifications"
-      pageSubtitle="Audit seller inventory, expert appraisals and compliance unlisting."
+      pageSubtitle="Review seller inventory, expert appraisals and compliance unlisting."
       onLogout={handleLogout}
     >
       {loading || !user ? (

@@ -22,6 +22,5 @@ router.patch("/settings", validate(updateSettingsSchema), adminController.update
 router.get("/commission", adminController.getCommissionConfig);
 router.patch("/commission", validate(updateCommissionSchema), adminController.updateCommissionConfig);
 router.get("/reports", adminController.getReports);
-router.get("/audit-logs", adminController.getAuditLogs);
 
 export default router;

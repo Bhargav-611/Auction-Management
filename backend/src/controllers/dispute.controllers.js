@@ -3,7 +3,6 @@ import * as disputeRepository from "../repositories/dispute.repository.js";
 import * as financeRepository from "../repositories/finance.repository.js";
 import * as auctionRepository from "../repositories/auction.repository.js";
 import { createNotification } from "../utils/notifications.js";
-import { recordAudit } from "../utils/auditLogger.js";
 import AppError from "../utils/AppError.js";
 
 function assertDisputeParty(dispute, user, { allowAdmin = true } = {}) {
@@ -103,15 +102,6 @@ export const createDispute = async (req, res, next) => {
         }
 
         await client.query("COMMIT");
-
-        recordAudit({
-            actorId: req.user.user_id,
-            actorName: req.user.username,
-            actorRole: req.user.role,
-            action: "RAISE_DISPUTE",
-            entityType: "DISPUTE",
-            entityId: dispute.dispute_id,
-        });
 
         return res.status(201).json({
             success: true,
@@ -341,15 +331,6 @@ export const resolveDisputeByRaiser = async (req, res, next) => {
             );
         }
 
-        recordAudit({
-            actorId: req.user.user_id,
-            actorName: req.user.username,
-            actorRole: req.user.role,
-            action: "RESOLVE_DISPUTE_VOLUNTARY",
-            entityType: "DISPUTE",
-            entityId: dispute.dispute_id,
-        });
-
         return res.status(200).json({
             success: true,
             message: "Dispute marked as resolved",
@@ -409,6 +390,7 @@ export const adminInterveneDispute = async (req, res, next) => {
             ]
         );
 
+        let refundInfo = null;
         if (req.body.refund_buyer && dispute.order_id && req.body.status === "RESOLVED") {
             const order = await financeRepository.findOrderById(dispute.order_id);
             if (order && order.settlement_status !== "REFUNDED_TO_BUYER") {
@@ -416,40 +398,100 @@ export const adminInterveneDispute = async (req, res, next) => {
                     "UPDATE orders SET settlement_status = 'REFUNDED_TO_BUYER', order_status = 'CANCELLED', updated_at = NOW() WHERE order_id = $1",
                     [order.order_id]
                 );
-                await client.query(
-                    `INSERT INTO transactions (user_id, auction_id, order_id, transaction_type, amount, payment_method, status, completed_at)
-                     VALUES ($1, $2, $3, 'REFUND', $4, 'ADMIN_INTERVENTION', 'SUCCESS', NOW())`,
-                    [order.buyer_id, order.auction_id, order.order_id, order.order_amount]
+
+                // Reverse any previously recorded seller settlement and platform commission for this order.
+                const reversedTxnsRes = await client.query(
+                    `UPDATE transactions
+                     SET status = 'FAILED',
+                         payment_method = 'REFUND_REVERSAL',
+                         updated_at = NOW()
+                     WHERE order_id = $1
+                       AND transaction_type IN ('COMMISSION', 'SETTLEMENT')
+                       AND status = 'SUCCESS'
+                     RETURNING transaction_id, transaction_type, amount`,
+                    [order.order_id]
                 );
+
+                const reversedCommission = reversedTxnsRes.rows
+                    .filter((t) => t.transaction_type === "COMMISSION")
+                    .reduce((sum, t) => sum + Number(t.amount), 0);
+                const reversedSettlement = reversedTxnsRes.rows
+                    .filter((t) => t.transaction_type === "SETTLEMENT")
+                    .reduce((sum, t) => sum + Number(t.amount), 0);
+
+                const refundAmount =
+                    order.winner_payment_status === "PAID"
+                        ? Number(order.order_amount)
+                        : Number(order.deposit_amount || 0);
+
+                if (refundAmount > 0) {
+                    await client.query(
+                        `INSERT INTO transactions (user_id, auction_id, order_id, transaction_type, amount, payment_method, status, completed_at)
+                         VALUES ($1, $2, $3, 'REFUND', $4, 'ADMIN_INTERVENTION', 'SUCCESS', NOW())`,
+                        [order.buyer_id, order.auction_id, order.order_id, refundAmount]
+                    );
+                }
+
+                refundInfo = {
+                    order_id: order.order_id,
+                    buyer_id: order.buyer_id,
+                    seller_id: order.seller_id,
+                    refund_amount: Math.round(refundAmount * 100) / 100,
+                    reversed_commission: Math.round(reversedCommission * 100) / 100,
+                    reversed_settlement: Math.round(reversedSettlement * 100) / 100,
+                };
             }
         }
+
+        const buyerMsg =
+            refundInfo && String(dispute.user_raised_by) === String(refundInfo.buyer_id)
+                ? `Status updated to ${req.body.status}. Refund of ${refundInfo.refund_amount} issued. Remarks: ${req.body.remarks}`
+                : refundInfo && String(dispute.user_raised_by) === String(refundInfo.seller_id)
+                    ? `Status updated to ${req.body.status}. Order #${refundInfo.order_id} refunded to buyer (${refundInfo.refund_amount}); settlement (${refundInfo.reversed_settlement}) and commission (${refundInfo.reversed_commission}) reversed. Remarks: ${req.body.remarks}`
+                    : `Status updated to ${req.body.status}: ${req.body.remarks}`;
 
         await createNotification(
             dispute.user_raised_by,
             `Admin Intervention on Dispute #${dispute.dispute_id}`,
-            `Status updated to ${req.body.status}: ${req.body.remarks}`,
+            buyerMsg,
             { client, io }
         );
         if (dispute.user_respondent_id) {
+            const respMsg =
+                refundInfo && String(dispute.user_respondent_id) === String(refundInfo.buyer_id)
+                    ? `Status updated to ${req.body.status}. Refund of ${refundInfo.refund_amount} issued. Remarks: ${req.body.remarks}`
+                    : refundInfo && String(dispute.user_respondent_id) === String(refundInfo.seller_id)
+                        ? `Status updated to ${req.body.status}. Order #${refundInfo.order_id} refunded to buyer (${refundInfo.refund_amount}); settlement (${refundInfo.reversed_settlement}) and commission (${refundInfo.reversed_commission}) reversed. Remarks: ${req.body.remarks}`
+                        : `Status updated to ${req.body.status}: ${req.body.remarks}`;
             await createNotification(
                 dispute.user_respondent_id,
                 `Admin Intervention on Dispute #${dispute.dispute_id}`,
-                `Status updated to ${req.body.status}: ${req.body.remarks}`,
+                respMsg,
                 { client, io }
             );
         }
 
         await client.query("COMMIT");
 
-        recordAudit({
-            actorId: req.user.user_id,
-            actorName: req.user.username,
-            actorRole: "ADMIN",
-            action: "ADMIN_DISPUTE_INTERVENTION",
-            entityType: "DISPUTE",
-            entityId: dispute.dispute_id,
-            details: { status: req.body.status, remarks: req.body.remarks, refund_buyer: Boolean(req.body.refund_buyer) },
-        });
+        if (io && refundInfo) {
+            io.to(`user:${refundInfo.buyer_id}`).emit("order:updated", {
+                order_id: refundInfo.order_id,
+                order_status: "CANCELLED",
+                settlement_status: "REFUNDED_TO_BUYER",
+            });
+            io.to(`user:${refundInfo.seller_id}`).emit("order:updated", {
+                order_id: refundInfo.order_id,
+                order_status: "CANCELLED",
+                settlement_status: "REFUNDED_TO_BUYER",
+            });
+            if (refundInfo.reversed_settlement > 0) {
+                io.to(`user:${refundInfo.seller_id}`).emit("settlement:updated", {
+                    order_id: refundInfo.order_id,
+                    settlement_status: "REFUNDED_TO_BUYER",
+                    reversed_amount: refundInfo.reversed_settlement,
+                });
+            }
+        }
 
         return res.status(200).json({
             success: true,

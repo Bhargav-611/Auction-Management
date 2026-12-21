@@ -3,7 +3,6 @@ import * as productRepository from "../repositories/product.repository.js";
 import * as categoryRepository from "../repositories/category.repository.js";
 import * as expertRepository from "../repositories/expert.repository.js";
 import { createNotification } from "../utils/notifications.js";
-import { recordAudit } from "../utils/auditLogger.js";
 import { ensureSmtpConfigured, sendExpertVerificationEmail } from "../utils/mailer.js";
 import AppError from "../utils/AppError.js";
 
@@ -15,15 +14,6 @@ export const createProduct = async (req, res, next) => {
         }
 
         const product = await productRepository.createProductTx(req.user.user_id, req.body);
-
-        recordAudit({
-            actorId: req.user.user_id,
-            actorName: req.user.username,
-            actorRole: req.user.role,
-            action: "CREATE_PRODUCT",
-            entityType: "PRODUCT",
-            entityId: product.product_id,
-        });
 
         return res.status(201).json({
             success: true,
@@ -190,16 +180,6 @@ export const adminUnlistProduct = async (req, res, next) => {
             { io: req.app.get("io") }
         );
 
-        recordAudit({
-            actorId: req.user.user_id,
-            actorName: req.user.username,
-            actorRole: "ADMIN",
-            action: "UNLIST_PRODUCT",
-            entityType: "PRODUCT",
-            entityId: updated.product_id,
-            details: { remarks: req.body.remarks },
-        });
-
         return res.status(200).json({
             success: true,
             message: "Product unlisted successfully",
@@ -284,16 +264,6 @@ export const requestVerification = async (req, res, next) => {
             `Verification link dispatched via email to expert ${expert.name} (${expert.email}).`,
             { io: req.app.get("io") }
         );
-
-        recordAudit({
-            actorId: req.user.user_id,
-            actorName: req.user.username,
-            actorRole: req.user.role,
-            action: "REQUEST_PRODUCT_VERIFICATION",
-            entityType: "PRODUCT_REQUEST",
-            entityId: requestRow.product_request_id,
-            details: { product_id: product.product_id, expert_id: expert.expert_id },
-        });
 
         const { verification_token, ...safeRequest } = requestRow;
         void verification_token;
@@ -425,15 +395,6 @@ export const expertSubmitVerification = async (req, res, next) => {
                 : `Your product "${record.title}" was rejected by ${record.expert_name}: ${req.body.remarks}`,
             { io: req.app.get("io") }
         );
-
-        recordAudit({
-            actorName: record.expert_name || "Expert",
-            actorRole: "EXPERT",
-            action: `EXPERT_${req.body.decision}`,
-            entityType: "PRODUCT_REQUEST",
-            entityId: record.product_request_id,
-            details: { product_id: record.product_id },
-        });
 
         return res.status(200).json({
             success: true,

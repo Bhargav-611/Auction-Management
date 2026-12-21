@@ -56,6 +56,7 @@ export default function StatusBadge({ status, label }: StatusBadgeProps) {
       "DEFAULTED",
       "LOST",
       "FORFEITED",
+      "REFUNDED_TO_BUYER",
     ].includes(normalized)
   ) {
     tone =

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import * as documentRepository from "../repositories/document.repository.js";
+import * as financeRepository from "../repositories/finance.repository.js";
 import * as kycRepository from "../repositories/kyc.repository.js";
 import { DOCUMENT_TYPE_MAP } from "../constants/documentTypes.js";
 import { ENTITY_NAMES, uploadDocumentSchema } from "../validators/document.validator.js";
@@ -147,6 +148,25 @@ export const uploadDocument = async (req, res, next) => {
                 "Experts can only upload EXPERT_VERIFICATION_REPORT documents",
                 403
             );
+        }
+
+        if (entity_name === "ORDER") {
+            const order = await financeRepository.findOrderById(entity_id);
+            if (!order) {
+                throw new AppError(`ORDER #${entity_id} not found`, 404);
+            }
+            if (req.user.role !== "ADMIN" && String(order.seller_id) !== String(req.user.user_id)) {
+                throw new AppError(
+                    "Only the seller can upload shipping documents for this order",
+                    403
+                );
+            }
+            if (!["DISPATCHED", "DELIVERED"].includes(order.order_status)) {
+                throw new AppError(
+                    "Order shipping documents can only be uploaded after the order is dispatched",
+                    409
+                );
+            }
         }
 
         let resolvedLink = document_link;

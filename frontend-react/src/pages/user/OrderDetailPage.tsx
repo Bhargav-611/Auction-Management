@@ -24,6 +24,7 @@ import {
 } from "@/api";
 import { useAuthGuard } from "@/hooks/useAuthGuard";
 import { formatCurrency, formatDateTime } from "@/utils/format";
+import { createAuctionSocket } from "@/utils/socket";
 import DashboardShell from "@/components/layout/DashboardShell";
 import { Card } from "@/components/ui/Card";
 import { DashboardSkeleton } from "@/components/ui/Skeleton";
@@ -59,9 +60,9 @@ export default function OrderDetailPage() {
   const [deliveryDialogOpen, setDeliveryDialogOpen] = useState(false);
   const [confirmingDelivery, setConfirmingDelivery] = useState(false);
 
-  const loadOrder = useCallback(async () => {
+  const loadOrder = useCallback(async (silent = false) => {
     if (!id) return;
-    setFetching(true);
+    if (!silent) setFetching(true);
     try {
       const [ordRes, trkRes, addrRes] = await Promise.all([
         getOrderById(id),
@@ -77,13 +78,15 @@ export default function OrderDetailPage() {
       if (trkRes.data) setTracking(trkRes.data);
       setAddresses(addrRes.data || []);
     } catch (err) {
-      toast({
-        title: "Could not load order",
-        description: err instanceof ApiError ? err.message : "Network error.",
-        variant: "error",
-      });
+      if (!silent) {
+        toast({
+          title: "Could not load order",
+          description: err instanceof ApiError ? err.message : "Network error.",
+          variant: "error",
+        });
+      }
     } finally {
-      setFetching(false);
+      if (!silent) setFetching(false);
     }
   }, [id, toast]);
 
@@ -94,6 +97,26 @@ export default function OrderDetailPage() {
     }, 0);
     return () => window.clearTimeout(timer);
   }, [user, loadOrder]);
+
+  useEffect(() => {
+    if (!user || !id) return;
+    const socket = createAuctionSocket();
+    const handleOrderEvent = (payload?: { order_id?: string | number }) => {
+      if (!payload?.order_id || String(payload.order_id) === String(id)) {
+        void loadOrder(true);
+      }
+    };
+    socket.on("connect", () => {
+      socket.emit("notification:subscribe");
+    });
+    socket.on("order:updated", handleOrderEvent);
+    socket.on("settlement:updated", handleOrderEvent);
+    return () => {
+      socket.off("order:updated", handleOrderEvent);
+      socket.off("settlement:updated", handleOrderEvent);
+      socket.disconnect();
+    };
+  }, [user, id, loadOrder]);
 
   const isBuyer = order && user && String(order.buyer_id) === String(user.user_id);
   const isSeller = order && user && String(order.seller_id) === String(user.user_id);
@@ -254,9 +277,18 @@ export default function OrderDetailPage() {
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <StatusBadge status={order.winner_payment_status} />
-                    <StatusBadge status={order.order_status} />
-                    <StatusBadge status={order.settlement_status} />
+                    <StatusBadge
+                      status={order.winner_payment_status}
+                      label={`Pay: ${order.winner_payment_status.replace(/_/g, " ")}`}
+                    />
+                    <StatusBadge
+                      status={order.order_status}
+                      label={`Delivery: ${order.order_status.replace(/_/g, " ")}`}
+                    />
+                    <StatusBadge
+                      status={order.settlement_status}
+                      label={`Payout: ${order.settlement_status.replace(/_/g, " ")}`}
+                    />
                   </div>
                 </div>
 
@@ -281,23 +313,47 @@ export default function OrderDetailPage() {
                     <p className="text-[11px] text-[var(--color-text-secondary)]">
                       Commission
                     </p>
-                    <p className="mt-0.5 text-sm font-semibold text-[var(--color-text)] tabular-nums">
+                    <p
+                      className={`mt-0.5 text-sm font-semibold tabular-nums ${
+                        order.settlement_status === "REFUNDED_TO_BUYER"
+                          ? "text-[var(--color-text-muted)] line-through"
+                          : "text-[var(--color-text)]"
+                      }`}
+                    >
                       {formatCurrency(order.commission_amount)}
                     </p>
+                    {order.settlement_status === "REFUNDED_TO_BUYER" && (
+                      <p className="text-[10px] font-medium text-[var(--color-error)]">
+                        Reversed
+                      </p>
+                    )}
                   </div>
                   <div>
                     <p className="text-[11px] text-[var(--color-text-secondary)]">
                       Net Seller Payout
                     </p>
-                    <p className="mt-0.5 text-sm font-semibold text-[var(--color-primary)] tabular-nums">
+                    <p
+                      className={`mt-0.5 text-sm font-semibold tabular-nums ${
+                        order.settlement_status === "REFUNDED_TO_BUYER"
+                          ? "text-[var(--color-text-muted)] line-through"
+                          : "text-[var(--color-primary)]"
+                      }`}
+                    >
                       {formatCurrency(order.net_seller_payout)}
                     </p>
+                    {order.settlement_status === "REFUNDED_TO_BUYER" && (
+                      <p className="text-[10px] font-medium text-[var(--color-error)]">
+                        Reversed
+                      </p>
+                    )}
                   </div>
                 </div>
               </Card>
 
               {/* Buyer Final Payment */}
-              {isBuyer && order.winner_payment_status !== "PAID" && (
+              {isBuyer &&
+                order.winner_payment_status !== "PAID" &&
+                order.order_status !== "CANCELLED" && (
                 <Card className="border-[var(--color-accent)] p-6">
                   <div className="flex flex-wrap items-center justify-between gap-4">
                     <div>
@@ -350,7 +406,9 @@ export default function OrderDetailPage() {
                       .join(", ") || "Default account address"}
                   </p>
 
-                  {order.order_status === "PENDING_DISPATCH" && addresses.length > 0 && (
+                  {order.winner_payment_status !== "PAID" &&
+                    order.order_status === "PENDING_DISPATCH" &&
+                    addresses.length > 0 && (
                     <div className="mt-4 flex flex-wrap items-center gap-2.5 border-t border-[var(--color-border)] pt-4">
                       <select
                         value={selectedAddressId}
@@ -394,7 +452,9 @@ export default function OrderDetailPage() {
               )}
 
               {/* Seller Dispatch Form */}
-              {isSeller && order.winner_payment_status === "PAID" && (
+              {isSeller &&
+                order.winner_payment_status === "PAID" &&
+                ["PENDING_DISPATCH", "DISPATCHED"].includes(order.order_status) && (
                 <Card className="p-6">
                   <h3 className="mb-4 flex items-center gap-2 text-sm font-semibold text-[var(--color-text)]">
                     <Truck className="h-4 w-4 text-[var(--color-primary)]" />
@@ -428,12 +488,15 @@ export default function OrderDetailPage() {
                 </Card>
               )}
 
-              <DocumentUploadPanel
-                category="ORDER"
-                entityName="ORDER"
-                entityId={order.order_id}
-                title="Order Shipping & Insurance Documents"
-              />
+              {isSeller &&
+                ["DISPATCHED", "DELIVERED"].includes(order.order_status) && (
+                  <DocumentUploadPanel
+                    category="ORDER"
+                    entityName="ORDER"
+                    entityId={order.order_id}
+                    title="Order Shipping & Insurance Documents"
+                  />
+                )}
             </div>
 
             {/* Tracking Timeline */}
@@ -460,7 +523,11 @@ export default function OrderDetailPage() {
                             {step.step}
                           </p>
                           <p className="text-[11px] text-[var(--color-text-secondary)]">
-                            {step.at ? formatDateTime(step.at) : "Pending"}
+                            {step.at
+                              ? formatDateTime(step.at)
+                              : step.completed
+                                ? "Completed"
+                                : "Pending"}
                           </p>
                         </div>
                       </li>

@@ -5,7 +5,6 @@ import type {
   AdminKycItem,
   ApiResponse,
   AuctionDetail,
-  AuditLogItem,
   AuthUser,
   CategoryItem,
   DisputeItem,
@@ -393,6 +392,7 @@ export async function getAdminReports(): Promise<
       total_settled_payouts: string;
       sold_auctions: number;
       unsold_auctions: number;
+      entry_fee_revenue: number;
     };
     sales_by_category: Array<{
       category_id: string | number;
@@ -403,24 +403,10 @@ export async function getAdminReports(): Promise<
     }>;
     transactions_breakdown: Array<{
       transaction_type: string;
-      status: string;
       count: number;
       total_amount: string;
     }>;
   }>
 > {
   return apiRequest("/admin/reports");
-}
-
-export async function getAdminAuditLogs(params?: {
-  action?: string;
-  entity_type?: string;
-  search?: string;
-}): Promise<ApiResponse<AuditLogItem[]>> {
-  const qs = new URLSearchParams();
-  if (params?.action) qs.set("action", params.action);
-  if (params?.entity_type) qs.set("entity_type", params.entity_type);
-  if (params?.search) qs.set("search", params.search);
-  const q = qs.toString();
-  return apiRequest<AuditLogItem[]>(`/admin/audit-logs${q ? `?${q}` : ""}`);
 }

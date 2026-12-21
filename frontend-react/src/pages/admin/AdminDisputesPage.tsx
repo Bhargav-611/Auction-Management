@@ -263,7 +263,7 @@ export default function AdminDisputesPage() {
               </select>
             </div>
 
-            {nextStatus === "RESOLVED" && (
+            {nextStatus === "RESOLVED" && selected.order_id && (
               <label className="flex items-center gap-2 font-medium text-[var(--color-text)]">
                 <input
                   type="checkbox"
@@ -271,7 +271,7 @@ export default function AdminDisputesPage() {
                   onChange={(e) => setRefundBuyer(e.target.checked)}
                   className="h-4 w-4 accent-[var(--color-primary)]"
                 />
-                Issue full security/order refund to buyer upon resolution
+                Refund buyer &amp; reverse seller payout and platform commission
               </label>
             )}
 

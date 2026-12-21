@@ -404,8 +404,8 @@ export interface OrderItem {
   order_amount: string;
   commission_amount: string;
   net_seller_payout: string;
-  order_status: "PENDING_DISPATCH" | "DISPATCHED" | "DELIVERED";
-  settlement_status: "PENDING" | "SETTLED" | "FAILED";
+  order_status: "PENDING_DISPATCH" | "DISPATCHED" | "DELIVERED" | "CANCELLED";
+  settlement_status: "PENDING" | "SETTLED" | "FAILED" | "REFUNDED_TO_BUYER";
   courier_name: string | null;
   tracking_number: string | null;
   dispatch_date: string | null;
@@ -520,16 +520,4 @@ export interface PlatformSettings {
   reauction_limit_hours: number;
   terms_policy: string;
   updated_at: string;
-}
-
-export interface AuditLogItem {
-  log_id: number;
-  actor_id: string | number | null;
-  actor: string;
-  actor_role: string;
-  action: string;
-  entity_type: string;
-  entity_id: string | number | null;
-  details: Record<string, unknown> | null;
-  at: string;
 }

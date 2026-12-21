@@ -2,7 +2,6 @@ import pool from "../config/db.js";
 import * as financeRepository from "../repositories/finance.repository.js";
 import * as addressRepository from "../repositories/address.repository.js";
 import { createNotification } from "../utils/notifications.js";
-import { recordAudit } from "../utils/auditLogger.js";
 import AppError from "../utils/AppError.js";
 
 function roundCurrency(val) {
@@ -434,6 +433,22 @@ export const payOrder = async (req, res, next) => {
                 "UPDATE results SET payment_status = 'PAID', updated_at = NOW() WHERE result_id = $1",
                 [order.result_id]
             );
+            await createNotification(
+                order.seller_id,
+                `Payment Received — Order #${order.order_id}`,
+                `Buyer completed payment for "${order.product_title}". Please pack and submit shipment details.`,
+                { client, io }
+            );
+            if (io) {
+                io.to(`user:${order.buyer_id}`).emit("order:updated", {
+                    order_id: order.order_id,
+                    payment_status: "PAID",
+                });
+                io.to(`user:${order.seller_id}`).emit("order:updated", {
+                    order_id: order.order_id,
+                    payment_status: "PAID",
+                });
+            }
         }
 
         await client.query("COMMIT");
@@ -455,6 +470,9 @@ export const payOrder = async (req, res, next) => {
 export const updateOrderDeliveryAddress = async (req, res, next) => {
     try {
         const order = await getAuthorizedOrder(req.params.id, req.user, "BUYER");
+        if (order.winner_payment_status === "PAID") {
+            throw new AppError("Delivery address cannot be changed after payment is completed", 409);
+        }
         if (order.order_status !== "PENDING_DISPATCH") {
             throw new AppError("Delivery address cannot be changed after shipment", 409);
         }
@@ -626,20 +644,6 @@ export const submitShipment = async (req, res, next) => {
             });
         }
 
-        recordAudit({
-            actorId: req.user.user_id,
-            actorName: req.user.username,
-            actorRole: req.user.role,
-            action: "DISPATCH_AND_SETTLE_ORDER",
-            entityType: "ORDER",
-            entityId: order.order_id,
-            details: {
-                courier_name: req.body.courier_name,
-                tracking_number: req.body.tracking_number,
-                settlement_txn_id: settlementTxn.transaction_id,
-            },
-        });
-
         const updatedOrder = await financeRepository.findOrderById(order.order_id);
         return res.status(201).json({
             success: true,
@@ -713,9 +717,28 @@ export const updateOrderShipment = async (req, res, next) => {
 export const trackOrderShipment = async (req, res, next) => {
     try {
         const order = await getAuthorizedOrder(req.params.id, req.user, "ANY");
+        let paidAt = null;
+        if (order.winner_payment_status === "PAID") {
+            const paidRes = await pool.query(
+                `SELECT COALESCE(
+                     (SELECT t.completed_at
+                      FROM transactions t
+                      WHERE t.order_id = $1
+                        AND t.transaction_type = 'FINAL_PAYMENT'
+                        AND t.status = 'SUCCESS'
+                      ORDER BY t.completed_at DESC NULLS LAST, t.transaction_id DESC
+                      LIMIT 1),
+                     (SELECT r.updated_at
+                      FROM results r
+                      WHERE r.result_id = $2)
+                 ) AS paid_at`,
+                [order.order_id, order.result_id]
+            );
+            paidAt = paidRes.rows[0]?.paid_at ?? null;
+        }
         const timeline = [
             { step: "ORDER_CREATED", completed: true, at: order.created_at },
-            { step: "PAYMENT_COMPLETED", completed: order.winner_payment_status === "PAID", at: null },
+            { step: "PAYMENT_COMPLETED", completed: order.winner_payment_status === "PAID", at: paidAt },
             { step: "DISPATCHED", completed: ["DISPATCHED", "DELIVERED"].includes(order.order_status), at: order.dispatch_date },
             { step: "DELIVERED", completed: order.order_status === "DELIVERED", at: order.delivery_date },
         ];

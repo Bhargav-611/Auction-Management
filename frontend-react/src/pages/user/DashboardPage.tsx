@@ -78,7 +78,7 @@ export default function DashboardPage() {
         { label: "Auctions Won", value: stats.auctions_won, icon: TrendingUp, href: "/orders?tab=purchase" },
         { label: "Total Bids Placed", value: stats.total_bids, icon: Store, href: "/buyer/bids" },
         { label: "Purchase Orders", value: stats.purchase_orders, icon: ShoppingBag, href: "/orders?tab=purchase" },
-        { label: "Consigned Products", value: stats.total_products, icon: Package, href: "/seller/products" },
+        { label: "Total Products", value: stats.total_products, icon: Package, href: "/seller/products" },
         { label: "Sale Orders", value: stats.sale_orders, icon: Briefcase, href: "/orders?tab=sale" },
         { label: "Open Disputes", value: stats.open_disputes, icon: Scale, href: "/disputes" },
         { label: "Notifications", value: stats.notifications_count, icon: Bell, href: "/notifications" },
@@ -108,10 +108,10 @@ export default function DashboardPage() {
       icon: CreditCard,
     },
     {
-      title: "KYC & Delivery Addresses",
+      title: "KYC, Addresses & Bank",
       desc: "Keep your identity verification, bank payout details, and addresses up to date.",
-      href: user?.kyc_status === "APPROVED" ? "/addresses" : "/kyc",
-      cta: user?.kyc_status === "APPROVED" ? "Addresses" : "Complete KYC",
+      href: user?.kyc_status === "APPROVED" ? "/kyc?tab=addresses" : "/kyc",
+      cta: user?.kyc_status === "APPROVED" ? "Manage" : "Complete KYC",
       icon: user?.kyc_status === "APPROVED" ? MapPin : ShieldCheck,
     },
   ];

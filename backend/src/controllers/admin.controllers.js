@@ -2,7 +2,6 @@ import pool from "../config/db.js";
 import * as userRepository from "../repositories/user.repository.js";
 import * as addressRepository from "../repositories/address.repository.js";
 import * as kycRepository from "../repositories/kyc.repository.js";
-import { getRecordedAuditLogs, recordAudit } from "../utils/auditLogger.js";
 import { syncAuctionStatuses } from "../utils/auctionEngine.js";
 import AppError from "../utils/AppError.js";
 
@@ -23,8 +22,8 @@ export const getDashboardStats = async (req, res, next) => {
                 (SELECT COUNT(*)::int FROM orders) AS total_orders,
                 (SELECT COUNT(*)::int FROM orders WHERE settlement_status = 'PENDING') AS pending_settlements,
                 (SELECT COUNT(*)::int FROM disputes WHERE deleted_at IS NULL AND status NOT IN ('RESOLVED', 'REJECTED')) AS open_disputes,
-                (SELECT COALESCE(SUM(order_amount), 0)::numeric(14,2) FROM orders) AS total_gmv,
-                (SELECT COALESCE(SUM(commission_amount), 0)::numeric(14,2) FROM orders) AS total_commission
+                (SELECT COALESCE(SUM(order_amount), 0)::numeric(14,2) FROM orders WHERE settlement_status <> 'REFUNDED_TO_BUYER' AND order_status <> 'CANCELLED') AS total_gmv,
+                (SELECT COALESCE(SUM(commission_amount), 0)::numeric(14,2) FROM orders WHERE settlement_status <> 'REFUNDED_TO_BUYER' AND order_status <> 'CANCELLED') AS total_commission
         `);
 
         return res.status(200).json({
@@ -123,15 +122,6 @@ export const updateUserStatus = async (req, res, next) => {
             throw new AppError("User not found", 404);
         }
 
-        recordAudit({
-            actorId: req.user.user_id,
-            actorName: req.user.username,
-            actorRole: "ADMIN",
-            action: `USER_STATUS_${req.body.status}`,
-            entityType: "USER",
-            entityId: req.params.id,
-        });
-
         return res.status(200).json({
             success: true,
             message: `User status updated to ${req.body.status}`,
@@ -181,16 +171,6 @@ export const updateSettings = async (req, res, next) => {
              RETURNING *`,
             values
         );
-
-        recordAudit({
-            actorId: req.user.user_id,
-            actorName: req.user.username,
-            actorRole: "ADMIN",
-            action: "UPDATE_PLATFORM_SETTINGS",
-            entityType: "PLATFORM_SETTINGS",
-            entityId: 1,
-            details: req.body,
-        });
 
         return res.status(200).json({
             success: true,
@@ -243,15 +223,6 @@ export const updateCommissionConfig = async (req, res, next) => {
             }
         }
 
-        recordAudit({
-            actorId: req.user.user_id,
-            actorName: req.user.username,
-            actorRole: "ADMIN",
-            action: "UPDATE_COMMISSION",
-            entityType: "COMMISSION",
-            details: req.body,
-        });
-
         return getCommissionConfig(req, res, next);
     } catch (error) {
         return next(error);
@@ -263,11 +234,12 @@ export const getReports = async (req, res, next) => {
         const [summaryRes, categorySalesRes, txnSummaryRes] = await Promise.all([
             pool.query(`
                 SELECT
-                    (SELECT COALESCE(SUM(order_amount), 0)::numeric(14,2) FROM orders) AS total_gmv,
-                    (SELECT COALESCE(SUM(commission_amount), 0)::numeric(14,2) FROM orders) AS total_commission_revenue,
+                    (SELECT COALESCE(SUM(order_amount), 0)::numeric(14,2) FROM orders WHERE settlement_status <> 'REFUNDED_TO_BUYER' AND order_status <> 'CANCELLED') AS total_gmv,
+                    (SELECT COALESCE(SUM(commission_amount), 0)::numeric(14,2) FROM orders WHERE settlement_status <> 'REFUNDED_TO_BUYER' AND order_status <> 'CANCELLED') AS total_commission_revenue,
                     (SELECT COALESCE(SUM(net_seller_payout), 0)::numeric(14,2) FROM orders WHERE settlement_status = 'SETTLED') AS total_settled_payouts,
                     (SELECT COUNT(*)::int FROM results WHERE result_status = 'SOLD') AS sold_auctions,
-                    (SELECT COUNT(*)::int FROM results WHERE result_status = 'UNSOLD') AS unsold_auctions
+                    (SELECT COUNT(*)::int FROM results WHERE result_status = 'UNSOLD') AS unsold_auctions,
+                    (SELECT COALESCE(SUM(amount), 0)::numeric(14,2) from transactions t where t.transaction_type = 'ENTRY_FEE') AS entry_fee_revenue
             `),
             pool.query(`
                 SELECT
@@ -280,16 +252,23 @@ export const getReports = async (req, res, next) => {
                 LEFT JOIN products p ON p.category_id = c.category_id AND p.deleted_at IS NULL
                 LEFT JOIN auctions a ON a.product_id = p.product_id AND a.deleted_at IS NULL
                 LEFT JOIN results r ON r.auction_id = a.auction_id
-                LEFT JOIN orders o ON o.result_id = r.result_id
+                LEFT JOIN orders o
+                    ON o.result_id = r.result_id
+                   AND o.settlement_status <> 'REFUNDED_TO_BUYER'
+                   AND o.order_status <> 'CANCELLED'
                 WHERE c.deleted_at IS NULL
                 GROUP BY c.category_id, c.category_name
                 ORDER BY gross_volume DESC, c.category_name ASC
             `),
             pool.query(`
-                SELECT transaction_type, status, COUNT(*)::int AS count, COALESCE(SUM(amount), 0)::numeric(14,2) AS total_amount
-                FROM transactions
-                GROUP BY transaction_type, status
-                ORDER BY transaction_type, status
+                SELECT
+                    t.transaction_type,
+                    COUNT(*)::int AS count,
+                    COALESCE(SUM(t.amount), 0)::numeric(14,2) AS total_amount
+                FROM transactions t
+                LEFT JOIN orders o ON o.order_id = t.order_id
+                GROUP BY 1
+                ORDER BY 1
             `),
         ]);
 
@@ -300,27 +279,6 @@ export const getReports = async (req, res, next) => {
                 sales_by_category: categorySalesRes.rows,
                 transactions_breakdown: txnSummaryRes.rows,
             },
-        });
-    } catch (error) {
-        return next(error);
-    }
-};
-
-export const getAuditLogs = async (req, res, next) => {
-    try {
-        const action = typeof req.query.action === "string" ? req.query.action.trim().toUpperCase() : undefined;
-        const entityType = typeof req.query.entity_type === "string" ? req.query.entity_type.trim().toUpperCase() : undefined;
-        const search = typeof req.query.search === "string" ? req.query.search.trim() : undefined;
-
-        const logs = getRecordedAuditLogs({
-            action: action || undefined,
-            entity_type: entityType || undefined,
-            search: search || undefined,
-        });
-
-        return res.status(200).json({
-            success: true,
-            data: logs,
         });
     } catch (error) {
         return next(error);

@@ -112,17 +112,14 @@ export const getDashboardStats = async (userId) => {
     const query = `
         SELECT
             (SELECT COUNT(*)::int FROM products WHERE user_id = $1 AND deleted_at IS NULL) AS total_products,
-            (SELECT COUNT(*)::int FROM products WHERE user_id = $1 AND deleted_at IS NULL AND status = 'APPROVED') AS approved_products,
-            (SELECT COUNT(*)::int FROM products WHERE user_id = $1 AND deleted_at IS NULL AND status IN ('PENDING', 'PENDING_THIRD_PARTY_VERIFICATION', 'AWAITING_SELLER_ACCEPTANCE')) AS pending_products,
             (SELECT COUNT(*)::int FROM participants p JOIN auctions a ON a.auction_id = p.auction_id WHERE p.user_id = $1 AND a.deleted_at IS NULL AND p.status IN ('PENDING', 'ACTIVE') AND a.status IN ('UPCOMING', 'LIVE')) AS active_participations,
             (SELECT COUNT(*)::int FROM participants WHERE user_id = $1 AND status = 'WINNER') AS auctions_won,
             (SELECT COUNT(*)::int FROM bids b JOIN participants p ON p.participant_id = b.participant_id WHERE p.user_id = $1) AS total_bids,
             (SELECT COUNT(*)::int FROM orders o JOIN results r ON r.result_id = o.result_id JOIN participants p ON p.participant_id = r.participant_id WHERE p.user_id = $1) AS purchase_orders,
-            (SELECT COUNT(*)::int FROM orders o JOIN results r ON r.result_id = o.result_id JOIN auctions a ON a.auction_id = r.auction_id JOIN products prod ON prod.product_id = a.product_id WHERE prod.user_id = $1) AS sale_orders,
+            (SELECT COUNT(*)::int FROM results r join auctions a on r.auction_id = a.auction_id join products prod on a.product_id = prod.product_id where prod.user_id = $1 and r.result_status = 'SOLD') AS sale_orders,
             (SELECT COUNT(*)::int FROM watchlists WHERE user_id = $1 AND deleted_at IS NULL) AS watchlist_count,
             (SELECT COUNT(*)::int FROM disputes WHERE (user_raised_by = $1 OR user_respondent_id = $1) AND deleted_at IS NULL AND status NOT IN ('RESOLVED', 'REJECTED')) AS open_disputes,
             (SELECT COUNT(*)::int FROM notifications WHERE user_id = $1 AND deleted_at IS NULL) AS notifications_count,
-            (SELECT COUNT(*)::int FROM addresses WHERE user_id = $1) AS addresses_count
     `;
 
     const result = await pool.query(query, [userId]);

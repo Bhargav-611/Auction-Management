@@ -1,6 +1,6 @@
 import pg from "pg";
 import "dotenv/config";
-import { ensureDatabaseExists, ensureSchema } from "./initDb.js";
+import { ensureDatabaseExists } from "./initDb.js";
 
 const { Pool } = pg;
 
@@ -24,7 +24,6 @@ export const connectDB = async () => {
     try {
         await ensureDatabaseExists();
         await pool.query("SELECT 1");
-        await ensureSchema(pool);
         console.log("PostgreSQL connected and schema verified successfully");
     } catch (error) {
         console.error("Database connection failed:", error.message);

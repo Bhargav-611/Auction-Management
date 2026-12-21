@@ -9,7 +9,6 @@ import {
     syncAuctionStatuses,
 } from "../utils/auctionEngine.js";
 import { createNotification } from "../utils/notifications.js";
-import { recordAudit } from "../utils/auditLogger.js";
 import AppError from "../utils/AppError.js";
 
 function roundCurrency(value) {
@@ -252,15 +251,6 @@ export const createAuction = async (req, res, next) => {
         );
         await client.query("COMMIT");
 
-        recordAudit({
-            actorId: req.user.user_id,
-            actorName: req.user.username,
-            actorRole: req.user.role,
-            action: "CREATE_AUCTION_DRAFT",
-            entityType: "AUCTION",
-            entityId: auction.auction_id,
-        });
-
         return res.status(201).json({
             success: true,
             message: "Auction draft created",
@@ -342,16 +332,6 @@ export const publishAuction = async (req, res, next) => {
         );
 
         const updated = await auctionRepository.findById(auction.auction_id);
-
-        recordAudit({
-            actorId: req.user.user_id,
-            actorName: req.user.username,
-            actorRole: req.user.role,
-            action: "PUBLISH_AUCTION",
-            entityType: "AUCTION",
-            entityId: auction.auction_id,
-            details: { status: nextStatus },
-        });
 
         if (nextStatus === "LIVE") {
             const io = req.app.get("io");
@@ -475,16 +455,6 @@ export const cancelAuction = async (req, res, next) => {
                 [String(cooldownHours), auction.product_id]
             );
         }
-
-        recordAudit({
-            actorId: req.user.user_id,
-            actorName: req.user.username,
-            actorRole: req.user.role,
-            action: "CANCEL_AUCTION",
-            entityType: "AUCTION",
-            entityId: auction.auction_id,
-            details: { reason: req.body.cancellation_reason },
-        });
 
         const updated = await auctionRepository.findById(auction.auction_id);
         return res.status(200).json({
@@ -664,16 +634,6 @@ export const adminUnlistAuction = async (req, res, next) => {
             `Your auction for "${auction.title}" was unlisted: ${req.body.reason}`,
             { io: req.app.get("io") }
         );
-
-        recordAudit({
-            actorId: req.user.user_id,
-            actorName: req.user.username,
-            actorRole: "ADMIN",
-            action: "UNLIST_AUCTION",
-            entityType: "AUCTION",
-            entityId: auction.auction_id,
-            details: { reason: req.body.reason },
-        });
 
         const updated = await auctionRepository.findById(auction.auction_id);
         return res.status(200).json({

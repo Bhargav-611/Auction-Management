@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { FolderTree, Pencil, Plus, Trash2 } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
+import { FolderTree, Pencil, Plus, Trash2, UserCog } from "lucide-react";
 import {
   ApiError,
   CategoryItem,
@@ -10,6 +11,7 @@ import {
 } from "@/api";
 import { useAuthGuard } from "@/hooks/useAuthGuard";
 import DashboardShell from "@/components/layout/DashboardShell";
+import ProfileFormCard from "@/components/account/ProfileFormCard";
 import { Card } from "@/components/ui/Card";
 import { DashboardSkeleton, Skeleton } from "@/components/ui/Skeleton";
 import StatusBadge from "@/components/ui/StatusBadge";
@@ -19,10 +21,21 @@ import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { useToast } from "@/components/ui/ToastProvider";
 
 export default function AdminCategoriesPage() {
-  const { user, loading, handleLogout } = useAuthGuard({
+  const { user, setUser, loading, handleLogout } = useAuthGuard({
     requiredRole: "ADMIN",
   });
   const { toast } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab =
+    searchParams.get("tab") === "profile" ? "profile" : "categories";
+
+  function setTab(next: "categories" | "profile") {
+    if (next === "categories") {
+      setSearchParams({});
+    } else {
+      setSearchParams({ tab: next });
+    }
+  }
 
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [fetching, setFetching] = useState(true);
@@ -133,14 +146,39 @@ export default function AdminCategoriesPage() {
   return (
     <DashboardShell
       user={user}
-      pageTitle="Auction Categories"
-      pageSubtitle="Organize lot taxonomy and per-category commission overrides."
+      pageTitle="Categories & Profile"
+      pageSubtitle="Organize lot taxonomy, commission overrides, and your administrator profile."
       onLogout={handleLogout}
     >
       {loading || !user ? (
         <DashboardSkeleton />
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center gap-2 border-b border-[var(--color-border)] pb-3">
+            <Button
+              variant={activeTab === "categories" ? "primary" : "secondary"}
+              size="sm"
+              onClick={() => setTab("categories")}
+            >
+              <FolderTree className="h-3.5 w-3.5" />
+              Categories
+            </Button>
+            <Button
+              variant={activeTab === "profile" ? "primary" : "secondary"}
+              size="sm"
+              onClick={() => setTab("profile")}
+            >
+              <UserCog className="h-3.5 w-3.5" />
+              Account Profile
+            </Button>
+          </div>
+
+          {activeTab === "profile" ? (
+            <div className="max-w-2xl">
+              <ProfileFormCard user={user} onUserUpdated={setUser} />
+            </div>
+          ) : (
+            <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <input
               type="text"
@@ -219,6 +257,8 @@ export default function AdminCategoriesPage() {
                 </table>
               </div>
             </Card>
+          )}
+            </div>
           )}
         </div>
       )}

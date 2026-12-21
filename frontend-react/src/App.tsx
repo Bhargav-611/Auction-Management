@@ -8,7 +8,6 @@ import AuthPage from "@/pages/public/AuthPage";
 
 import DashboardPage from "@/pages/user/DashboardPage";
 import KycPage from "@/pages/user/KycPage";
-import AddressesPage from "@/pages/user/AddressesPage";
 import ProfilePage from "@/pages/user/ProfilePage";
 import NotificationsPage from "@/pages/user/NotificationsPage";
 import BuyerBidsPage from "@/pages/user/BuyerBidsPage";
@@ -48,7 +47,7 @@ export default function App() {
       {/* User / Buyer / Seller Routes */}
       <Route path="/dashboard" element={<DashboardPage />} />
       <Route path="/kyc" element={<KycPage />} />
-      <Route path="/addresses" element={<AddressesPage />} />
+      <Route path="/addresses" element={<Navigate to="/kyc?tab=addresses" replace />} />
       <Route path="/profile" element={<ProfilePage />} />
       <Route path="/notifications" element={<NotificationsPage />} />
       <Route path="/buyer/bids" element={<BuyerBidsPage />} />

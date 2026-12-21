@@ -12,7 +12,6 @@ import {
   Gavel,
   LayoutDashboard,
   LogOut,
-  MapPin,
   Menu,
   Package,
   PanelLeftClose,
@@ -105,12 +104,6 @@ export default function DashboardShell({
       items: [
         { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
         { href: "/auctions", label: "Browse Auctions", icon: Store, matchPrefix: "/auctions" },
-        {
-          href: "/notifications",
-          label: "Notifications",
-          icon: Bell,
-          badgeCount: unreadCount,
-        },
       ],
     },
     {
@@ -137,9 +130,8 @@ export default function DashboardShell({
     {
       title: "Account",
       items: [
-        { href: "/kyc", label: "KYC & Verification", icon: ShieldCheck },
-        { href: "/addresses", label: "Saved Addresses", icon: MapPin },
-        { href: "/profile", label: "Profile & Bank", icon: UserCog },
+        { href: "/kyc", label: "KYC, Address & Bank", icon: ShieldCheck, matchPrefix: "/kyc" },
+        { href: "/profile", label: "Profile", icon: UserCog },
       ],
     },
   ];
@@ -152,7 +144,6 @@ export default function DashboardShell({
         { href: "/admin/kyc", label: "KYC Review", icon: ShieldCheck },
         { href: "/admin/users", label: "Users", icon: Users },
         { href: "/admin/experts", label: "Experts", icon: Award },
-        { href: "/admin/categories", label: "Categories", icon: FolderTree },
       ],
     },
     {
@@ -168,15 +159,9 @@ export default function DashboardShell({
     {
       title: "Governance",
       items: [
-        { href: "/admin/reports", label: "Reports & Audit Logs", icon: BarChart3 },
+        { href: "/admin/reports", label: "Reports", icon: BarChart3 },
         { href: "/admin/settings", label: "Platform Settings", icon: Settings },
-        {
-          href: "/notifications",
-          label: "Notifications",
-          icon: Bell,
-          badgeCount: unreadCount,
-        },
-        { href: "/profile", label: "Account Profile", icon: UserCog },
+        { href: "/admin/categories", label: "Categories & Profile", icon: FolderTree },
       ],
     },
   ];

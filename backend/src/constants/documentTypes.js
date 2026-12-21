@@ -27,10 +27,7 @@ export const DOCUMENT_TYPES_BY_CATEGORY = Object.freeze({
     ]),
     ORDER: Object.freeze([
         Object.freeze({ value: "SHIPPING_RECEIPT", label: "Shipping Receipt", description: "Courier shipment proof" }),
-        Object.freeze({ value: "DELIVERY_PROOF", label: "Delivery Proof", description: "Successful delivery proof" }),
-        Object.freeze({ value: "RETURN_RECEIPT", label: "Return Receipt", description: "Product return proof" }),
         Object.freeze({ value: "PACKAGING_IMAGE", label: "Packaging Image", description: "Product packaging proof" }),
-        Object.freeze({ value: "UNBOXING_VIDEO", label: "Unboxing Video", description: "Product opening video" }),
     ]),
     DISPUTE: Object.freeze([
         Object.freeze({ value: "EVIDENCE", label: "Evidence", description: "Evidence submitted by dispute raiser" }),

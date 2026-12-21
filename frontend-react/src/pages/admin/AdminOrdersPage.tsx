@@ -108,6 +108,7 @@ export default function AdminOrdersPage() {
                 <option value="PENDING_DISPATCH">Pending Dispatch</option>
                 <option value="DISPATCHED">Dispatched</option>
                 <option value="DELIVERED">Delivered</option>
+                <option value="CANCELLED">Cancelled</option>
               </select>
               {tab === "orders" && (
                 <select
@@ -119,7 +120,7 @@ export default function AdminOrdersPage() {
                   <option value="">All Settlements</option>
                   <option value="PENDING">Pending</option>
                   <option value="SETTLED">Settled</option>
-                  <option value="FAILED">Failed</option>
+                  <option value="REFUNDED_TO_BUYER">Refunded to Buyer</option>
                 </select>
               )}
             </div>

@@ -6,7 +6,7 @@ import { formatCurrency } from "@/utils/format";
 import DashboardShell from "@/components/layout/DashboardShell";
 import { Card } from "@/components/ui/Card";
 import { DashboardSkeleton, Skeleton } from "@/components/ui/Skeleton";
-import StatusBadge from "@/components/ui/StatusBadge";
+// import StatusBadge from "@/components/ui/StatusBadge";
 import Button from "@/components/ui/Button";
 import { useToast } from "@/components/ui/ToastProvider";
 
@@ -17,6 +17,7 @@ interface ReportsPayload {
     total_settled_payouts: string;
     sold_auctions: number;
     unsold_auctions: number;
+    entry_fee_revenue: number;
   };
   sales_by_category: Array<{
     category_id: string | number;
@@ -27,7 +28,6 @@ interface ReportsPayload {
   }>;
   transactions_breakdown: Array<{
     transaction_type: string;
-    status: string;
     count: number;
     total_amount: string;
   }>;
@@ -107,10 +107,10 @@ export default function AdminReportsPage() {
                 </Card>
                 <Card className="p-4">
                   <p className="text-xs text-[var(--color-text-secondary)]">
-                    Settled Seller Payouts
+                    Entry Fee Revenue
                   </p>
                   <p className="mt-1.5 text-xl font-semibold tabular-nums text-[var(--color-text)]">
-                    {formatCurrency(report.summary.total_settled_payouts)}
+                    {formatCurrency(report.summary.entry_fee_revenue)}
                   </p>
                 </Card>
                 <Card className="p-4">
@@ -175,20 +175,17 @@ export default function AdminReportsPage() {
                       <thead className="border-b border-[var(--color-border)] bg-[var(--color-surface-muted)] text-[11px] uppercase text-[var(--color-text-secondary)]">
                         <tr>
                           <th className="px-4 py-2.5 font-semibold">Type</th>
-                          <th className="px-4 py-2.5 font-semibold">Status</th>
                           <th className="px-4 py-2.5 font-semibold">Count</th>
                           <th className="px-4 py-2.5 font-semibold">Total</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[var(--color-border)]">
                         {report.transactions_breakdown.map((row, idx) => (
-                          <tr key={`${row.transaction_type}_${row.status}_${idx}`}>
+                          <tr key={`${row.transaction_type}_${idx}`}>
                             <td className="px-4 py-2.5 font-medium text-[var(--color-text)]">
                               {row.transaction_type.replace(/_/g, " ")}
                             </td>
-                            <td className="px-4 py-2.5">
-                              <StatusBadge status={row.status} />
-                            </td>
+                        
                             <td className="px-4 py-2.5 tabular-nums">{row.count}</td>
                             <td className="px-4 py-2.5 font-semibold tabular-nums text-[var(--color-primary)]">
                               {formatCurrency(row.total_amount)}
