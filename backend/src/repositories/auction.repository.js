@@ -352,18 +352,13 @@ export const findAllAdmin = async ({ status, search, page = 1, limit = 20 }) => 
 
     const listRes = await pool.query(
         `
-        SELECT
-            a.*,
-            p.title,
-            p.user_id AS seller_id,
-            u.username AS seller_username,
-            c.category_name,
-            (SELECT COUNT(*)::int FROM participants part WHERE part.auction_id = a.auction_id AND part.status <> 'CANCELLED') AS participant_count,
-            (SELECT COUNT(*)::int FROM bids b WHERE b.auction_id = a.auction_id) AS bid_count
-        FROM auctions a
-        JOIN products p ON p.product_id = a.product_id
-        JOIN users u ON u.user_id = p.user_id
-        JOIN categories c ON c.category_id = p.category_id
+        select a.auction_id, a.auction_type, a.base_price, a.start_time, a.end_time, p.title, u.username as seller_username, a.status
+    from auctions a 
+    join products p 
+    on a.product_id = p.product_id
+    join users u
+    on p.user_id = u.user_id
+
         ${whereSql}
         ORDER BY a.auction_id DESC
         LIMIT $${values.length - 1} OFFSET $${values.length}

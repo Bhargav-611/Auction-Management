@@ -10,21 +10,58 @@ export const getDashboardStats = async (req, res, next) => {
         await syncAuctionStatuses(req.app.get("io"));
 
         const statsRes = await pool.query(`
-            SELECT
-                (SELECT COUNT(*)::int FROM users WHERE deleted_at IS NULL AND role = 'USER') AS total_users,
-                (SELECT COUNT(*)::int FROM users WHERE deleted_at IS NULL AND role = 'USER' AND kyc_status = 'PENDING') AS pending_kyc,
-                (SELECT COUNT(*)::int FROM users WHERE deleted_at IS NULL AND role = 'USER' AND kyc_status = 'APPROVED') AS verified_users,
-                (SELECT COUNT(*)::int FROM products WHERE deleted_at IS NULL) AS total_products,
-                (SELECT COUNT(*)::int FROM products WHERE deleted_at IS NULL AND status = 'PENDING_THIRD_PARTY_VERIFICATION') AS pending_verification_products,
-                (SELECT COUNT(*)::int FROM auctions WHERE deleted_at IS NULL AND status = 'UPCOMING') AS upcoming_auctions,
-                (SELECT COUNT(*)::int FROM auctions WHERE deleted_at IS NULL AND status = 'LIVE') AS live_auctions,
-                (SELECT COUNT(*)::int FROM auctions WHERE deleted_at IS NULL AND status = 'COMPLETED') AS completed_auctions,
-                (SELECT COUNT(*)::int FROM orders) AS total_orders,
-                (SELECT COUNT(*)::int FROM orders WHERE settlement_status = 'PENDING') AS pending_settlements,
-                (SELECT COUNT(*)::int FROM disputes WHERE deleted_at IS NULL AND status NOT IN ('RESOLVED', 'REJECTED')) AS open_disputes,
-                (SELECT COALESCE(SUM(order_amount), 0)::numeric(14,2) FROM orders WHERE settlement_status <> 'REFUNDED_TO_BUYER' AND order_status <> 'CANCELLED') AS total_gmv,
-                (SELECT COALESCE(SUM(commission_amount), 0)::numeric(14,2) FROM orders WHERE settlement_status <> 'REFUNDED_TO_BUYER' AND order_status <> 'CANCELLED') AS total_commission
-        `);
+                select u.*, p.*, a.*, o.*, d.*
+
+                from (
+                    select count(*) as total_users,
+                    count(*) filter (where kyc_status = 'PENDING') as pending_kyc, 
+                    count(*) filter (where kyc_status = 'APPROVED') as verified_users
+                    from users where deleted_at IS NULL and role = 'USER'
+                ) as u
+
+                cross join (
+                    select count(*) as total_products,
+                    count(*) filter(where status = 'PENDING_THIRD_PARTY_VERIFICATION') as pending_verification_products
+                    from products where deleted_at IS NULL
+                ) as p
+
+                cross join (
+                    select count(*) filter (where status = 'UPCOMING') as upcoming_auctions,
+                    count(*) filter( where status = 'LIVE') as live_auctions,
+                    count(*) filter ( where status = 'COMPLETED') AS completed_auctions
+                    from auctions where deleted_at IS NULL
+                ) as a
+
+                cross join (
+                    select count(*) as total_orders,
+                    count(*) filter (where settlement_status = 'PENDING') as pending_settlements,
+                    coalesce(sum(order_amount) filter (where settlement_status <> 'REFUNDED_TO_BUYER' AND order_status <> 'CANCELLED'), 0) as total_gmv,
+                    coalesce(sum(commission_amount ) filter (where settlement_status <> 'REFUNDED_TO_BUYER' AND order_status <> 'CANCELLED'), 0) as total_commission
+                    from orders
+                ) as o
+
+                cross join (
+                    SELECT COUNT(*) AS open_disputes FROM disputes WHERE deleted_at IS NULL AND status NOT IN ('RESOLVED', 'REJECTED')
+                ) as d
+            `);
+
+
+        // const statsRes = await pool.query(`
+        //     SELECT
+        //         (SELECT COUNT(*)::int FROM users WHERE deleted_at IS NULL AND role = 'USER') AS total_users,
+        //         (SELECT COUNT(*)::int FROM users WHERE deleted_at IS NULL AND role = 'USER' AND kyc_status = 'PENDING') AS pending_kyc,
+        //         (SELECT COUNT(*)::int FROM users WHERE deleted_at IS NULL AND role = 'USER' AND kyc_status = 'APPROVED') AS verified_users,
+        //         (SELECT COUNT(*)::int FROM products WHERE deleted_at IS NULL) AS total_products,
+        //         (SELECT COUNT(*)::int FROM products WHERE deleted_at IS NULL AND status = 'PENDING_THIRD_PARTY_VERIFICATION') AS pending_verification_products,
+        //         (SELECT COUNT(*)::int FROM auctions WHERE deleted_at IS NULL AND status = 'UPCOMING') AS upcoming_auctions,
+        //         (SELECT COUNT(*)::int FROM auctions WHERE deleted_at IS NULL AND status = 'LIVE') AS live_auctions,
+        //         (SELECT COUNT(*)::int FROM auctions WHERE deleted_at IS NULL AND status = 'COMPLETED') AS completed_auctions,
+        //         (SELECT COUNT(*)::int FROM orders) AS total_orders,
+        //         (SELECT COUNT(*)::int FROM orders WHERE settlement_status = 'PENDING') AS pending_settlements,
+        //         (SELECT COUNT(*)::int FROM disputes WHERE deleted_at IS NULL AND status NOT IN ('RESOLVED', 'REJECTED')) AS open_disputes,
+        //         (SELECT COALESCE(SUM(order_amount), 0)::numeric(14,2) FROM orders WHERE settlement_status <> 'REFUNDED_TO_BUYER' AND order_status <> 'CANCELLED') AS total_gmv,
+        //         (SELECT COALESCE(SUM(commission_amount), 0)::numeric(14,2) FROM orders WHERE settlement_status <> 'REFUNDED_TO_BUYER' AND order_status <> 'CANCELLED') AS total_commission
+        // `);
 
         return res.status(200).json({
             success: true,
@@ -40,10 +77,6 @@ export const listUsers = async (req, res, next) => {
         const conditions = ["deleted_at IS NULL"];
         const values = [];
 
-        if (req.query.role) {
-            values.push(String(req.query.role).trim().toUpperCase());
-            conditions.push(`role = $${values.length}`);
-        }
         if (req.query.status) {
             values.push(String(req.query.status).trim().toUpperCase());
             conditions.push(`status = $${values.length}`);
@@ -55,11 +88,11 @@ export const listUsers = async (req, res, next) => {
         if (req.query.search) {
             values.push(`%${String(req.query.search).trim()}%`);
             const idx = values.length;
-            conditions.push(`(username ILIKE $${idx} OR email ILIKE $${idx} OR legal_first_name ILIKE $${idx} OR COALESCE(legal_last_name, '') ILIKE $${idx})`);
+            conditions.push(`(username ilike $${idx} or email ilike $${idx} or legal_first_name ilike $${idx})`);
         }
 
         const whereSql = `WHERE ${conditions.join(" AND ")}`;
-        const countRes = await pool.query(`SELECT COUNT(*)::int AS total FROM users ${whereSql}`, values);
+        const countRes = await pool.query(`select count(*) AS total FROM users ${whereSql}`, values);
 
         const page = Math.max(1, Number.parseInt(String(req.query.page || "1"), 10) || 1);
         const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query.limit || "20"), 10) || 20));
@@ -67,11 +100,10 @@ export const listUsers = async (req, res, next) => {
         values.push(limit, offset);
 
         const listRes = await pool.query(
-            `SELECT user_id, username, legal_first_name, legal_last_name, mobile_no, email, date_of_birth, role, status, kyc_status, created_at, updated_at
-             FROM users
+            `select user_id, username, legal_first_name, legal_last_name, mobile_no, email, date_of_birth, role, status, kyc_status
+             from users
              ${whereSql}
-             ORDER BY user_id DESC
-             LIMIT $${values.length - 1} OFFSET $${values.length}`,
+             limit $${values.length - 1} offset $${values.length}`,
             values
         );
 
@@ -239,7 +271,19 @@ export const getReports = async (req, res, next) => {
                     (SELECT COALESCE(SUM(net_seller_payout), 0)::numeric(14,2) FROM orders WHERE settlement_status = 'SETTLED') AS total_settled_payouts,
                     (SELECT COUNT(*)::int FROM results WHERE result_status = 'SOLD') AS sold_auctions,
                     (SELECT COUNT(*)::int FROM results WHERE result_status = 'UNSOLD') AS unsold_auctions,
-                    (SELECT COALESCE(SUM(amount), 0)::numeric(14,2) from transactions t where t.transaction_type = 'ENTRY_FEE') AS entry_fee_revenue
+                    (select coalesce(sum(
+                        case
+                            when t.transaction_type = 'ENTRY_FEE' then t.amount
+                                when t.transaction_type = 'REFUND' and p.transaction_type = 'ENTRY_FEE' then -t.amount
+                                else 0
+                            end
+                        ), 0)
+                        from transactions t
+                        left join transactions p
+                            ON p.transaction_id = t.parent_transaction_id
+                        where t.status = 'SUCCESS'
+                        and t.transaction_type IN ('ENTRY_FEE', 'REFUND')
+                    ) AS entry_fee_revenue
             `),
             pool.query(`
                 SELECT

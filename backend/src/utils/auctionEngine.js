@@ -10,6 +10,27 @@ function roundCurrency(value) {
     return Math.round(Number(value) * 100) / 100;
 }
 
+async function refundSecurityDepositTx(client, { userId, auctionId, amount }) {
+    const depRes = await client.query(
+        `SELECT transaction_id
+         FROM transactions
+         WHERE user_id = $1
+           AND auction_id = $2
+           AND transaction_type = 'SECURITY_DEPOSIT'
+           AND status = 'SUCCESS'
+         ORDER BY transaction_id DESC
+         LIMIT 1`,
+        [userId, auctionId]
+    );
+    const parentId = depRes.rows[0]?.transaction_id ?? null;
+
+    await client.query(
+        `INSERT INTO transactions (user_id, auction_id, parent_transaction_id, transaction_type, amount, payment_method, status, completed_at)
+         VALUES ($1, $2, $3, 'REFUND', $4, 'ESCROW_REFUND', 'SUCCESS', NOW())`,
+        [userId, auctionId, parentId, amount]
+    );
+}
+
 function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -216,11 +237,11 @@ export async function finalizeAuctionTx(
                 [p.participant_id]
             );
             if (Number(p.deposit_amount) > 0 && ["HELD", "PAID"].includes(p.payment_status)) {
-                await client.query(
-                    `INSERT INTO transactions (user_id, auction_id, transaction_type, amount, payment_method, status, completed_at)
-                     VALUES ($1, $2, 'REFUND', $3, 'ESCROW_REFUND', 'SUCCESS', NOW())`,
-                    [p.user_id, auctionId, p.deposit_amount]
-                );
+                await refundSecurityDepositTx(client, {
+                    userId: p.user_id,
+                    auctionId,
+                    amount: p.deposit_amount,
+                });
                 await queueNotificationTx(
                     client,
                     p.user_id,
@@ -292,11 +313,11 @@ export async function finalizeAuctionTx(
             [p.participant_id]
         );
         if (Number(p.deposit_amount) > 0 && ["HELD", "PAID"].includes(p.payment_status)) {
-            await client.query(
-                `INSERT INTO transactions (user_id, auction_id, transaction_type, amount, payment_method, status, completed_at)
-                 VALUES ($1, $2, 'REFUND', $3, 'ESCROW_REFUND', 'SUCCESS', NOW())`,
-                [p.user_id, auctionId, p.deposit_amount]
-            );
+            await refundSecurityDepositTx(client, {
+                userId: p.user_id,
+                auctionId,
+                amount: p.deposit_amount,
+            });
             await queueNotificationTx(
                 client,
                 p.user_id,

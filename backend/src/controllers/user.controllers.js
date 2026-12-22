@@ -45,10 +45,7 @@ export const updateMe = async (req, res, next) => {
         const updates = req.body;
 
         if (updates.username && updates.username !== req.user.username) {
-            const existing = await userRepository.findByUsername(updates.username);
-            if (existing && String(existing.user_id) !== String(userId)) {
-                throw new AppError("Username already exists", 409);
-            }
+            throw new AppError("Username can't be edited", 409);
         }
 
         const updatedUser = await userRepository.updateProfile(userId, updates);

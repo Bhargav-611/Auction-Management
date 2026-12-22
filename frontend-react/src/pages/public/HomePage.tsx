@@ -6,9 +6,7 @@ import AuctionCard from "@/components/auctions/AuctionCard";
 import { Card } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
 import {
-  CategoryItem,
   PublicAuctionListItem,
-  getPublicCategories,
   listPublicAuctions,
 } from "@/api";
 
@@ -34,29 +32,11 @@ const PILLARS = [
 ];
 
 export default function HomePage() {
-  const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [auctions, setAuctions] = useState<PublicAuctionListItem[]>([]);
-  const [loadingCats, setLoadingCats] = useState(true);
   const [loadingAuctions, setLoadingAuctions] = useState(true);
-  const [catError, setCatError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    getPublicCategories()
-      .then((res) => {
-        if (!cancelled) setCategories(res.data || []);
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) {
-          setCatError(
-            err instanceof Error ? err.message : "Unable to load categories."
-          );
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingCats(false);
-      });
-
     listPublicAuctions({ limit: 6 })
       .then((res) => {
         if (!cancelled) setAuctions(res.data?.items || []);
@@ -181,75 +161,6 @@ export default function HomePage() {
               );
             })}
           </div>
-        </section>
-
-        <section className="mx-auto max-w-7xl px-4 pb-16 sm:px-6 lg:px-8">
-          <div className="mb-4 flex items-end justify-between gap-4">
-            <div>
-              <h2 className="font-serif text-2xl font-semibold text-[var(--color-primary)]">
-                Specialist Departments
-              </h2>
-              <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
-                Active consignment categories and transparent commission rates.
-              </p>
-            </div>
-          </div>
-
-          <Card className="overflow-hidden">
-            {loadingCats ? (
-              <div className="space-y-3 p-5">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <Skeleton key={i} className="h-10 w-full" />
-                ))}
-              </div>
-            ) : catError ? (
-              <div className="p-6 text-sm text-[var(--color-text-secondary)]">
-                {catError}
-              </div>
-            ) : categories.length === 0 ? (
-              <div className="p-6 text-sm text-[var(--color-text-secondary)]">
-                No active auction departments available at the moment.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[540px] border-collapse text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-[var(--color-border)] bg-[var(--color-bg)] text-xs font-semibold tracking-wider text-[var(--color-text-secondary)] uppercase">
-                      <th className="px-5 py-3">Department</th>
-                      <th className="px-5 py-3">Commission Rate</th>
-                      <th className="px-5 py-3 text-right">Browse</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--color-border)]">
-                    {categories.map((cat) => (
-                      <tr
-                        key={cat.category_id}
-                        className="transition-colors hover:bg-[var(--color-bg)]"
-                      >
-                        <td className="px-5 py-3.5 font-medium text-[var(--color-text)]">
-                          {cat.category_name}
-                        </td>
-                        <td className="tabular-nums px-5 py-3.5 text-[var(--color-text-secondary)]">
-                          {cat.commission_percentage !== null
-                            ? `${cat.commission_percentage}%`
-                            : "Platform Default"}
-                        </td>
-                        <td className="px-5 py-3.5 text-right">
-                          <Link
-                            to={`/auctions?category_id=${cat.category_id}`}
-                            className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-primary)] hover:text-[var(--color-accent)]"
-                          >
-                            View Lots
-                            <ArrowRight className="h-3.5 w-3.5" />
-                          </Link>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Card>
         </section>
       </main>
     </div>

@@ -419,17 +419,38 @@ export const adminInterveneDispute = async (req, res, next) => {
                     .filter((t) => t.transaction_type === "SETTLEMENT")
                     .reduce((sum, t) => sum + Number(t.amount), 0);
 
-                const refundAmount =
-                    order.winner_payment_status === "PAID"
-                        ? Number(order.order_amount)
-                        : Number(order.deposit_amount || 0);
+                const buyerPaymentsRes = await client.query(
+                    `SELECT transaction_id, amount
+                        FROM transactions
+                        WHERE user_id = $1
+                        AND status = 'SUCCESS'
+                        AND amount > 0
+                        AND (
+                            (auction_id = $2 AND transaction_type IN ('SECURITY_DEPOSIT', 'ENTRY_FEE'))
+                            OR (order_id = $3 AND transaction_type = 'FINAL_PAYMENT')
+                        )`,
+                    [order.buyer_id, order.auction_id, order.order_id]
+                );
 
-                if (refundAmount > 0) {
+                let refundAmount = 0;
+
+                for (const payment of buyerPaymentsRes.rows) {
                     await client.query(
-                        `INSERT INTO transactions (user_id, auction_id, order_id, transaction_type, amount, payment_method, status, completed_at)
-                         VALUES ($1, $2, $3, 'REFUND', $4, 'ADMIN_INTERVENTION', 'SUCCESS', NOW())`,
-                        [order.buyer_id, order.auction_id, order.order_id, refundAmount]
+                        `INSERT INTO transactions (
+                                user_id, auction_id, order_id, parent_transaction_id,
+                                transaction_type, amount, payment_method, status, completed_at
+                            )
+                            VALUES ($1, $2, $3, $4, 'REFUND', $5, 'ADMIN_INTERVENTION', 'SUCCESS', NOW())`,
+                        [
+                            order.buyer_id,
+                            order.auction_id,
+                            order.order_id,
+                            payment.transaction_id,
+                            payment.amount
+                        ]
                     );
+
+                    refundAmount += Number(payment.amount);
                 }
 
                 refundInfo = {

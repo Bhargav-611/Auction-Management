@@ -10,7 +10,7 @@ import {
 } from "../validators/category.validator.js";
 
 const categoryRouter = Router();
-categoryRouter.get("/", categoryController.getActiveCategories);
+categoryRouter.get("/", categoryController.getActiveCategoriesName);
 
 export const adminCategoryRouter = Router();
 adminCategoryRouter.use(authenticate, authorizeRoles("ADMIN"));

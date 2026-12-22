@@ -76,12 +76,12 @@ export default function DashboardPage() {
     ? [
         { label: "Active Participations", value: stats.active_participations, icon: Gavel, href: "/buyer/bids" },
         { label: "Auctions Won", value: stats.auctions_won, icon: TrendingUp, href: "/orders?tab=purchase" },
-        { label: "Total Bids Placed", value: stats.total_bids, icon: Store, href: "/buyer/bids" },
+        { label: "Total Spend on Purchase", value: stats.total_spend, icon: Store },
         { label: "Purchase Orders", value: stats.purchase_orders, icon: ShoppingBag, href: "/orders?tab=purchase" },
         { label: "Total Products", value: stats.total_products, icon: Package, href: "/seller/products" },
         { label: "Sale Orders", value: stats.sale_orders, icon: Briefcase, href: "/orders?tab=sale" },
         { label: "Open Disputes", value: stats.open_disputes, icon: Scale, href: "/disputes" },
-        { label: "Notifications", value: stats.notifications_count, icon: Bell, href: "/notifications" },
+        { label: "Total Earning", value: stats.total_earning, icon: Bell },
       ]
     : [];
 

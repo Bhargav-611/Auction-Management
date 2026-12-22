@@ -387,19 +387,13 @@ async function cancelAndRefundAuctionTx(auctionId, reason, io) {
                 "UPDATE participants SET status = 'CANCELLED', payment_status = 'REFUNDED', updated_at = NOW() WHERE participant_id = $1",
                 [p.participant_id]
             );
-            const totalRefund = roundCurrency(Number(p.deposit_amount) + Number(p.entry_fee_amount));
-            if (totalRefund > 0 && ["HELD", "PAID"].includes(p.payment_status)) {
-                await client.query(
-                    `INSERT INTO transactions (user_id, auction_id, transaction_type, amount, payment_method, status, completed_at)
-                     VALUES ($1, $2, 'REFUND', $3, 'ESCROW_REFUND', 'SUCCESS', NOW())`,
-                    [p.user_id, auctionId, totalRefund]
-                );
-                await createNotification(
-                    p.user_id,
-                    `Auction #${auctionId} Cancelled — Refund Issued`,
-                    `Auction "${auction.product_title}" was cancelled (${reason}). Refund of ${totalRefund} has been processed.`,
-                    { client, io }
-                );
+            if(["HELD", "PAID"].includes(p.payment_status)){
+                const transactions = await client.query(`select transaction_id, transaction_type, amount from transactions where user_id = $1 and auction_id = $2 and t.transaction_type IN ('SECURITY_DEPOSIT', 'ENTRY_FEE')`, [p.user_id, p.auction_id]);
+                for(const t of transactions.rows) {
+                    await client.query(`INSERT INTO transactions (user_id, auction_id, parent_transaction_id, transaction_type, amount, payment_method, status, completed_at)
+                         VALUES ($1, $2, $4, 'REFUND', $3, 'ESCROW_REFUND', 'SUCCESS', NOW())`,
+                        [p.user_id, auctionId, t.amount, t.transaction_id]);
+                }
             }
         }
 

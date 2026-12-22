@@ -48,17 +48,15 @@ export interface DashboardData {
   };
   stats: {
     total_products: number;
-    approved_products: number;
     pending_products: number;
     active_participations: number;
     auctions_won: number;
-    total_bids: number;
+    total_spend: number;
     purchase_orders: number;
     sale_orders: number;
     watchlist_count: number;
     open_disputes: number;
-    notifications_count: number;
-    addresses_count: number;
+    total_earning: number;
   };
 }
 

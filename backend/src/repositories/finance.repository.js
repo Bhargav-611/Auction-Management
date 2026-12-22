@@ -178,22 +178,21 @@ export const findAdminOrders = async ({ order_status, settlement_status, page = 
 
     const listRes = await pool.query(
         `
-        SELECT
-            o.*,
-            r.auction_id,
-            r.payment_status AS winner_payment_status,
-            buyer.user_id AS buyer_id,
-            bu.username AS buyer_username,
-            prod.user_id AS seller_id,
-            su.username AS seller_username,
-            prod.title AS product_title
-        FROM orders o
-        JOIN results r ON r.result_id = o.result_id
-        JOIN participants buyer ON buyer.participant_id = r.participant_id
-        JOIN users bu ON bu.user_id = buyer.user_id
-        JOIN auctions a ON a.auction_id = r.auction_id
-        JOIN products prod ON prod.product_id = a.product_id
-        JOIN users su ON su.user_id = prod.user_id
+        select o.order_id, o.created_at, prod.title AS product_title, buyer.user_id AS buyer_id, bu.username AS buyer_username, prod.user_id AS seller_id, su.username AS seller_username,  o.order_amount, o.commission_amount, o.net_seller_payout, 
+          o.courier_name, o.tracking_number, o.settlement_status, o.order_status, r.payment_status AS winner_payment_status
+          from orders o
+        join results r 
+        on r.result_id = o.result_id
+        join participants buyer 
+        on buyer.participant_id = r.participant_id
+        join users bu
+        on bu.user_id = buyer.user_id
+        join auctions a
+        on a.auction_id = r.auction_id
+        join products prod
+        on prod.product_id = a.product_id
+        join users su
+        on su.user_id = prod.user_id
         ${whereSql}
         ORDER BY o.order_id DESC
         LIMIT $${values.length - 1} OFFSET $${values.length}

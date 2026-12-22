@@ -70,12 +70,12 @@ export const findAllAdmin = async ({ status, search, page = 1, limit = 20 } = {}
     const listRes = await pool.query(
         `
         SELECT
-            d.*,
+            d.dispute_id, d.order_id, d.subject, d.description, d.status, d.updated_at,
             raiser.username AS raiser_username,
             resp.username AS respondent_username
         FROM disputes d
-        JOIN users raiser ON raiser.user_id = d.user_raised_by
-        LEFT JOIN users resp ON resp.user_id = d.user_respondent_id
+        join users raiser ON raiser.user_id = d.user_raised_by
+        join users resp ON resp.user_id = d.user_respondent_id
         ${whereSql}
         ORDER BY d.dispute_id DESC
         LIMIT $${values.length - 1} OFFSET $${values.length}

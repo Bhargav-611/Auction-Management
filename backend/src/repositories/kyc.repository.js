@@ -205,6 +205,13 @@ export const resubmitKycTx = async (kycId, userId, updates) => {
 };
 
 export const findAllAdmin = async ({ status, search, page = 1, limit = 20 }) => {
+
+    const query = `select u.username, u.email, u.mobile_no, u.legal_first_name, u.legal_last_name, u.kyc_status,
+                     k.kyc_id, k.user_id, k.account_holder_name, k.ifsc_code, k.remaining_resubmissions, k.updated_at
+                     from kycs k join users u on u.user_id = k.user_id
+                                
+                    `
+
     const conditions = ["k.deleted_at IS NULL", "u.deleted_at IS NULL"];
     const values = [];
 
@@ -221,10 +228,8 @@ export const findAllAdmin = async ({ status, search, page = 1, limit = 20 }) => 
         );
     }
 
-    const whereSql = `WHERE ${conditions.join(" AND ")}`;
-
     const countRes = await pool.query(
-        `SELECT COUNT(*)::int AS total FROM kycs k JOIN users u ON u.user_id = k.user_id ${whereSql}`,
+        `SELECT COUNT(*)::int AS total FROM kycs k JOIN users u ON u.user_id = k.user_id WHERE ${conditions.join(" AND ")}`,
         values
     );
     const total = countRes.rows[0].total;
@@ -233,25 +238,7 @@ export const findAllAdmin = async ({ status, search, page = 1, limit = 20 }) => 
     values.push(limit, offset);
 
     const listQuery = `
-        SELECT
-            k.kyc_id,
-            k.user_id,
-            k.account_holder_name,
-            k.ifsc_code,
-            k.remaining_resubmissions,
-            k.admin_remarks,
-            k.created_at,
-            k.updated_at,
-            u.username,
-            u.legal_first_name,
-            u.legal_last_name,
-            u.email,
-            u.mobile_no,
-            u.status AS user_status,
-            u.kyc_status
-        FROM kycs k
-        JOIN users u ON u.user_id = k.user_id
-        ${whereSql}
+         ${query} WHERE ${conditions.join(" AND ")}
         ORDER BY k.updated_at DESC, k.kyc_id DESC
         LIMIT $${values.length - 1} OFFSET $${values.length}
     `;

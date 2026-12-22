@@ -219,42 +219,30 @@ export const softDeleteProduct = async (productId) => {
 };
 
 export const findAllAdmin = async ({ status, category_id, listed, search, page = 1, limit = 20 }) => {
+
     const conditions = ["p.deleted_at IS NULL"];
     const values = [];
 
-    if (status) {
+    if(status) {
         values.push(status);
         conditions.push(`p.status = $${values.length}`);
     }
-    if (category_id) {
-        values.push(category_id);
-        conditions.push(`p.category_id = $${values.length}`);
-    }
-    if (listed !== undefined) {
-        values.push(listed);
-        conditions.push(`p.listed = $${values.length}`);
-    }
+
     if (search) {
         values.push(`%${search}%`);
         const idx = values.length;
-        conditions.push(`(p.title ILIKE $${idx} OR COALESCE(p.brand, '') ILIKE $${idx} OR u.username ILIKE $${idx})`);
+        conditions.push(`(p.title ILIKE $${idx} OR p.title ILIKE $${idx} OR u.username ILIKE $${idx})`);
     }
-
+    
     const whereSql = `WHERE ${conditions.join(" AND ")}`;
-    const countRes = await pool.query(
-        `SELECT COUNT(*)::int AS total FROM products p JOIN users u ON u.user_id = p.user_id ${whereSql}`,
-        values
-    );
 
     const offset = (page - 1) * limit;
     values.push(limit, offset);
-
+    
     const listRes = await pool.query(
         `
-        SELECT ${PRODUCT_COLUMNS}, u.username AS seller_username, u.email AS seller_email
-        FROM products p
-        JOIN categories c ON c.category_id = p.category_id
-        JOIN users u ON u.user_id = p.user_id
+        select p.product_id, p.user_id, p.title, p.brand, p.serial_number, c.category_name, p.status, p.listed, u.username AS seller_username, u.email AS seller_email
+        from products p join categories c on c.category_id = p.category_id join users u on u.user_id = p.user_id
         ${whereSql}
         ORDER BY p.product_id DESC
         LIMIT $${values.length - 1} OFFSET $${values.length}
@@ -262,7 +250,50 @@ export const findAllAdmin = async ({ status, category_id, listed, search, page =
         values
     );
 
-    return { items: listRes.rows, total: countRes.rows[0].total, page, limit };
+    // const conditions = ["p.deleted_at IS NULL"];
+    // const values = [];
+
+    // if (status) {
+    //     values.push(status);
+    //     conditions.push(`p.status = $${values.length}`);
+    // }
+    // if (category_id) {
+    //     values.push(category_id);
+    //     conditions.push(`p.category_id = $${values.length}`);
+    // }
+    // if (listed !== undefined) {
+    //     values.push(listed);
+    //     conditions.push(`p.listed = $${values.length}`);
+    // }
+    // if (search) {
+    //     values.push(`%${search}%`);
+    //     const idx = values.length;
+    //     conditions.push(`(p.title ILIKE $${idx} OR COALESCE(p.brand, '') ILIKE $${idx} OR u.username ILIKE $${idx})`);
+    // }
+
+    // const whereSql = `WHERE ${conditions.join(" AND ")}`;
+    // const countRes = await pool.query(
+    //     `SELECT COUNT(*)::int AS total FROM products p JOIN users u ON u.user_id = p.user_id ${whereSql}`,
+    //     values
+    // );
+
+    // const offset = (page - 1) * limit;
+    // values.push(limit, offset);
+
+    // const listRes = await pool.query(
+    //     `
+    //     SELECT ${PRODUCT_COLUMNS}, u.username AS seller_username, u.email AS seller_email
+    //     FROM products p
+    //     JOIN categories c ON c.category_id = p.category_id
+    //     JOIN users u ON u.user_id = p.user_id
+    //     ${whereSql}
+    //     ORDER BY p.product_id DESC
+    //     LIMIT $${values.length - 1} OFFSET $${values.length}
+    //     `,
+    //     values
+    // );
+
+    return { items: listRes.rows, page, limit };
 };
 
 export const unlistProductTx = async (productId, remarks) => {

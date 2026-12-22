@@ -4,6 +4,7 @@ import {
   Ban,
   ExternalLink,
   Gavel,
+  Pencil,
   Plus,
   RefreshCw,
   Rocket,
@@ -24,6 +25,7 @@ import {
   getProductVerificationHistory,
   publishAuction,
   reauctionAuction,
+  updateAuction,
 } from "@/api";
 import { useAuthGuard } from "@/hooks/useAuthGuard";
 import {
@@ -64,8 +66,9 @@ export default function SellerAuctionsPage() {
   const [fetching, setFetching] = useState(true);
   const [statusFilter, setStatusFilter] = useState("");
 
-  // Create auction modal
+  // Create / edit draft auction modal
   const [createOpen, setCreateOpen] = useState(false);
+  const [editingAuction, setEditingAuction] = useState<AuctionDetail | null>(null);
   const [selectedProductId, setSelectedProductId] = useState("");
   const [auctionType, setAuctionType] = useState<AuctionType>("Open-bid");
   const [basePrice, setBasePrice] = useState("");
@@ -154,6 +157,7 @@ export default function SellerAuctionsPage() {
 
   function openCreateModal() {
     const win = getDefaultAuctionWindow();
+    setEditingAuction(null);
     setSelectedProductId(
       approvedLots[0] ? String(approvedLots[0].product.product_id) : ""
     );
@@ -175,9 +179,26 @@ export default function SellerAuctionsPage() {
     setCreateOpen(true);
   }
 
-  async function handleCreateAuction(e: React.FormEvent) {
+  function openEditModal(a: AuctionDetail) {
+    setEditingAuction(a);
+    setSelectedProductId(String(a.product_id));
+    setAuctionType(a.auction_type);
+    setBasePrice(String(a.base_price ?? ""));
+    setMinIncrement(String(a.minimum_bid_increment ?? "0"));
+    setStartTime(toDatetimeLocalInput(a.start_time));
+    setEndTime(toDatetimeLocalInput(a.end_time));
+    setProxyEnabled(Boolean(a.proxy_bidding_enabled));
+    setBuyNowEnabled(Boolean(a.buy_now_enabled));
+    setBuyNowPrice(a.buy_now_price ? String(a.buy_now_price) : "");
+    setAntiSnipingEnabled(Boolean(a.anti_sniping_enabled));
+    setDepositPct(String(a.security_deposit_percentage ?? "10"));
+    setEntryFee(String(a.entry_fee ?? "0"));
+    setCreateOpen(true);
+  }
+
+  async function handleSaveAuction(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedProductId) {
+    if (!editingAuction && !selectedProductId) {
       toast({
         title: "No verified lot selected",
         description: "Get a product approved by an expert before creating an auction.",
@@ -185,33 +206,48 @@ export default function SellerAuctionsPage() {
       });
       return;
     }
+    const isBuyNow = buyNowEnabled || auctionType === "Buy Now";
+    const payload = {
+      auction_type: auctionType,
+      base_price: Number(basePrice),
+      minimum_bid_increment: Number(minIncrement || 0),
+      start_time: new Date(startTime).toISOString(),
+      end_time: new Date(endTime).toISOString(),
+      proxy_bidding_enabled: auctionType === "Open-bid" ? proxyEnabled : false,
+      buy_now_enabled: isBuyNow,
+      buy_now_price: isBuyNow ? Number(buyNowPrice) : null,
+      anti_sniping_enabled: antiSnipingEnabled,
+      security_deposit_percentage: Number(depositPct || 0),
+      entry_fee: Number(entryFee || 0),
+    };
     setCreating(true);
     try {
-      await createAuction({
-        product_id: Number(selectedProductId),
-        auction_type: auctionType,
-        base_price: Number(basePrice),
-        minimum_bid_increment: Number(minIncrement || 1),
-        start_time: new Date(startTime).toISOString(),
-        end_time: new Date(endTime).toISOString(),
-        proxy_bidding_enabled: auctionType === "Open-bid" ? proxyEnabled : false,
-        buy_now_enabled: buyNowEnabled || auctionType === "Buy Now",
-        buy_now_price:
-          buyNowEnabled || auctionType === "Buy Now" ? Number(buyNowPrice) : null,
-        anti_sniping_enabled: antiSnipingEnabled,
-        security_deposit_percentage: Number(depositPct || 10),
-        entry_fee: Number(entryFee || 0),
-      });
-      toast({
-        title: "Draft auction created",
-        description: "Publish it when ready to open bidder registration.",
-        variant: "success",
-      });
+      if (editingAuction) {
+        await updateAuction(editingAuction.auction_id, payload);
+        toast({
+          title: "Draft auction updated",
+          description: "Your changes have been saved.",
+          variant: "success",
+        });
+      } else {
+        await createAuction({
+          product_id: Number(selectedProductId),
+          ...payload,
+        });
+        toast({
+          title: "Draft auction created",
+          description: "Publish it when ready to open bidder registration.",
+          variant: "success",
+        });
+      }
       setCreateOpen(false);
+      setEditingAuction(null);
       await loadData();
     } catch (err) {
       toast({
-        title: "Could not create auction",
+        title: editingAuction
+          ? "Could not update auction"
+          : "Could not create auction",
         description: err instanceof ApiError ? err.message : "Check auction parameters.",
         variant: "error",
       });
@@ -412,14 +448,24 @@ export default function SellerAuctionsPage() {
                         <td className="px-4 py-3 text-right">
                           <div className="flex items-center justify-end gap-1.5">
                             {a.status === "DRAFT" && (
-                              <Button
-                                variant="accent"
-                                size="sm"
-                                onClick={() => setPublishTarget(a)}
-                              >
-                                <Rocket className="h-3.5 w-3.5" />
-                                Publish
-                              </Button>
+                              <>
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  onClick={() => openEditModal(a)}
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                  Edit
+                                </Button>
+                                <Button
+                                  variant="accent"
+                                  size="sm"
+                                  onClick={() => setPublishTarget(a)}
+                                >
+                                  <Rocket className="h-3.5 w-3.5" />
+                                  Publish
+                                </Button>
+                              </>
                             )}
                             {(a.status === "DRAFT" || a.status === "UPCOMING") && (
                               <Button
@@ -467,43 +513,64 @@ export default function SellerAuctionsPage() {
         </div>
       )}
 
-      {/* Create Auction Modal */}
+      {/* Create / Edit Draft Auction Modal */}
       <Modal
         open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        title="Schedule New Auction"
-        subtitle="Select an expert-approved product verification dossier."
+        onClose={() => {
+          setCreateOpen(false);
+          setEditingAuction(null);
+        }}
+        title={editingAuction ? "Update Draft Auction" : "Schedule New Auction"}
+        subtitle={
+          editingAuction
+            ? editingAuction.product_title || editingAuction.title
+            : "Select an expert-approved product verification dossier."
+        }
         size="lg"
       >
-        <form onSubmit={handleCreateAuction} className="space-y-4">
-          <div>
-            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">
-              Verified Lot *
-            </label>
-            <select
-              required
-              value={selectedProductId}
-              onChange={(e) => setSelectedProductId(e.target.value)}
-              className="w-full rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)] outline-none focus:border-[var(--color-primary)]"
-            >
-              <option value="">Select approved lot</option>
-              {approvedLots.map((lot) => (
-                <option
-                  key={lot.product.product_id}
-                  value={String(lot.product.product_id)}
-                >
-                  {lot.product.title} (Est:{" "}
-                  {formatCurrency(lot.request.estimated_min_price)} –{" "}
-                  {formatCurrency(lot.request.estimated_max_price)})
-                </option>
-              ))}
-            </select>
-            {approvedLots.length === 0 && (
-              <p className="mt-1 text-xs text-[var(--color-warning)]">
-                No verified products available yet. Approve a product under Seller Products first.
-              </p>
-            )}
-          </div>
+        <form onSubmit={handleSaveAuction} className="space-y-4">
+          {editingAuction ? (
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">
+                Verified Lot
+              </label>
+              <input
+                type="text"
+                disabled
+                value={`${editingAuction.product_title || editingAuction.title} (Auction #${editingAuction.auction_id})`}
+                className="w-full rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface-muted)] px-3 py-2 text-sm text-[var(--color-text-secondary)]"
+              />
+            </div>
+          ) : (
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">
+                Verified Lot *
+              </label>
+              <select
+                required
+                value={selectedProductId}
+                onChange={(e) => setSelectedProductId(e.target.value)}
+                className="w-full rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)] outline-none focus:border-[var(--color-primary)]"
+              >
+                <option value="">Select approved lot</option>
+                {approvedLots.map((lot) => (
+                  <option
+                    key={lot.product.product_id}
+                    value={String(lot.product.product_id)}
+                  >
+                    {lot.product.title} (Est:{" "}
+                    {formatCurrency(lot.request.estimated_min_price)} –{" "}
+                    {formatCurrency(lot.request.estimated_max_price)})
+                  </option>
+                ))}
+              </select>
+              {approvedLots.length === 0 && (
+                <p className="mt-1 text-xs text-[var(--color-warning)]">
+                  No verified products available yet. Approve a product under Seller Products first.
+                </p>
+              )}
+            </div>
+          )}
 
           <div className="grid gap-4 sm:grid-cols-3">
             <div>
@@ -661,12 +728,15 @@ export default function SellerAuctionsPage() {
             <Button
               type="button"
               variant="secondary"
-              onClick={() => setCreateOpen(false)}
+              onClick={() => {
+                setCreateOpen(false);
+                setEditingAuction(null);
+              }}
             >
               Cancel
             </Button>
             <Button type="submit" loading={creating}>
-              Save Draft Auction
+              {editingAuction ? "Save Changes" : "Save Draft Auction"}
             </Button>
           </div>
         </form>

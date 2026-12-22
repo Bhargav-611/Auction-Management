@@ -1,7 +1,7 @@
 import * as categoryRepository from "../repositories/category.repository.js";
 import AppError from "../utils/AppError.js";
 
-export const getActiveCategories = async (req, res, next) => {
+export const getActiveCategoriesName = async (req, res, next) => {
     try {
         const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
         const categories = await categoryRepository.findActiveCategories(search || undefined);

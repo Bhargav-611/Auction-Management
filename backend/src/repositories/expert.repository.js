@@ -33,31 +33,55 @@ export const findAvailableExperts = async (search) => {
 export const findAllAdmin = async ({ is_available, include_deleted = false, search } = {}) => {
     const conditions = [];
     const values = [];
-
-    if (!include_deleted) {
-        conditions.push("deleted_at IS NULL");
+    
+    if(!include_deleted) {
+        conditions.push('deleted_at is null');
     }
 
-    if (is_available !== undefined) {
+    if(is_available != undefined) {
         values.push(is_available);
         conditions.push(`is_available = $${values.length}`);
     }
 
-    if (search) {
+    if(search) {
         values.push(`%${search}%`);
-        const idx = values.length;
-        conditions.push(`(name ILIKE $${idx} OR email ILIKE $${idx} OR mobile_no ILIKE $${idx})`);
+        const i = values.length;
+        conditions.push(`(name ilike $${i} or email ilike $${i}) or mobile_no ilike $${idx}`)
     }
 
-    const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
-    const query = `
-        SELECT ${EXPERT_COLUMNS}, deleted_at
-        FROM experts
-        ${whereSql}
-        ORDER BY expert_id DESC
-    `;
-    const res = await pool.query(query, values);
-    return res.rows;
+    const whereSql = conditions.length > 0 ? `where ${conditions.join(" and ")}` : ``; 
+    const query = ` select expert_id, name, email, mobile_no, is_available from experts ${whereSql} ORDER BY expert_id DESC`;
+
+    const result = await pool.query(query, values);
+    return result.rows;
+
+    // const conditions = [];
+    // const values = [];
+
+    // if (!include_deleted) {
+    //     conditions.push("deleted_at IS NULL");
+    // }
+
+    // if (is_available !== undefined) {
+    //     values.push(is_available);
+    //     conditions.push(`is_available = $${values.length}`);
+    // }
+
+    // if (search) {
+    //     values.push(`%${search}%`);
+    //     const idx = values.length;
+    //     conditions.push(`(name ILIKE $${idx} OR email ILIKE $${idx} OR mobile_no ILIKE $${idx})`);
+    // }
+
+    // const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+    // const query = `
+    //     SELECT ${EXPERT_COLUMNS}, deleted_at
+    //     FROM experts
+    //     ${whereSql}
+    //     ORDER BY expert_id DESC
+    // `;
+    // const res = await pool.query(query, values);
+    // return res.rows;
 };
 
 export const findById = async (expertId) => {

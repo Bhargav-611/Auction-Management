@@ -4,9 +4,7 @@ const CATEGORY_COLUMNS = `
     category_id,
     category_name,
     commission_percentage,
-    is_active,
-    created_at,
-    updated_at
+    is_active
 `;
 
 export const findActiveCategories = async (search) => {
@@ -19,7 +17,7 @@ export const findActiveCategories = async (search) => {
     }
 
     const query = `
-        SELECT ${CATEGORY_COLUMNS}
+        SELECT category_id, category_name
         FROM categories
         WHERE ${conditions.join(" AND ")}
         ORDER BY category_name ASC
