@@ -376,7 +376,6 @@ export default function AuctionRoomPage() {
     if (!auction) return;
     setPlacingBid(true);
     try {
-      await placeBid(auction.auction_id, Number(effectiveBidAmount));
       const res = await placeBid(auction.auction_id, Number(effectiveBidAmount));
       const placed = res.data;
       if (placed) {

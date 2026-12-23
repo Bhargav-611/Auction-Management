@@ -178,7 +178,7 @@ export default function DashboardPage() {
               {metricCards.map((card) => {
                 const Icon = card.icon;
                 return (
-                  <Link key={card.label} to={card.href} className="block">
+                  <Link key={card.label} to={card.href ? card.href : ''} className="block">
                     <Card className="p-5 transition-colors hover:border-[var(--color-border-strong)]">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-medium text-[var(--color-text-secondary)]">

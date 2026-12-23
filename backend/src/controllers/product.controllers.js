@@ -201,7 +201,7 @@ export const requestVerification = async (req, res, next) => {
         if (String(product.user_id) !== String(req.user.user_id)) {
             throw new AppError("Forbidden: you do not own this product", 403);
         }
-        if (!["DRAFT", "REJECTED"].includes(product.status)) {
+        if (!["DRAFT"].includes(product.status)) {
             throw new AppError(
                 `Verification cannot be requested when product status is ${product.status}`,
                 409

@@ -1,14 +1,5 @@
 import pool from "../config/db.js";
 
-const EXPERT_COLUMNS = `
-    expert_id,
-    name,
-    email,
-    mobile_no,
-    is_available,
-    created_at,
-    updated_at
-`;
 
 export const findAvailableExperts = async (search) => {
     const conditions = ["is_available = TRUE", "deleted_at IS NULL"];
@@ -17,13 +8,12 @@ export const findAvailableExperts = async (search) => {
     if (search) {
         values.push(`%${search}%`);
         const idx = values.length;
-        conditions.push(`(name ILIKE $${idx} OR email ILIKE $${idx})`);
+        conditions.push(`(name ilike $${idx})`);
     }
 
     const query = `
-        SELECT ${EXPERT_COLUMNS}
-        FROM experts
-        WHERE ${conditions.join(" AND ")}
+        select expert_id, name, email, mobile_no, is_available,
+        from experts where ${conditions.join(" AND ")}
         ORDER BY name ASC
     `;
     const res = await pool.query(query, values);
@@ -46,11 +36,11 @@ export const findAllAdmin = async ({ is_available, include_deleted = false, sear
     if(search) {
         values.push(`%${search}%`);
         const i = values.length;
-        conditions.push(`(name ilike $${i} or email ilike $${i}) or mobile_no ilike $${idx}`)
+        conditions.push(`(name ilike $${i} or email ilike $${i} or mobile_no ilike $${i})`)
     }
 
     const whereSql = conditions.length > 0 ? `where ${conditions.join(" and ")}` : ``; 
-    const query = ` select expert_id, name, email, mobile_no, is_available from experts ${whereSql} ORDER BY expert_id DESC`;
+    const query = ` select expert_id, name, email, mobile_no, is_available, deleted_at from experts ${whereSql} ORDER BY expert_id DESC`;
 
     const result = await pool.query(query, values);
     return result.rows;
@@ -86,9 +76,8 @@ export const findAllAdmin = async ({ is_available, include_deleted = false, sear
 
 export const findById = async (expertId) => {
     const query = `
-        SELECT ${EXPERT_COLUMNS}
-        FROM experts
-        WHERE expert_id = $1 AND deleted_at IS NULL
+        select expert_id, name, email, mobile_no, is_available,
+        from experts where expert_id = $1 AND deleted_at IS NULL
         LIMIT 1
     `;
     const res = await pool.query(query, [expertId]);
@@ -97,9 +86,9 @@ export const findById = async (expertId) => {
 
 export const findByEmail = async (email) => {
     const query = `
-        SELECT ${EXPERT_COLUMNS}, deleted_at
-        FROM experts
-        WHERE LOWER(email) = LOWER($1)
+        select expert_id, name, email, mobile_no, is_available, , deleted_at
+        from experts
+        where LOWER(email) = LOWER($1)
         LIMIT 1
     `;
     const res = await pool.query(query, [email]);
@@ -150,6 +139,14 @@ export const deactivateExpert = async (expertId) => {
         WHERE expert_id = $1 AND deleted_at IS NULL
         RETURNING expert_id, name, email, is_available, deleted_at
     `;
+    const res = await pool.query(query, [expertId]);
+    return res.rows[0] || null;
+};
+
+export const activateExpert = async (expertId) => {
+    const query = `update experts set is_available = TRUE, updated_at = NOW(), deleted_at = null
+                    where expert_id = $1 and deleted_at is not null
+                    RETURNING expert_id, name, email, is_available, deleted_at`;
     const res = await pool.query(query, [expertId]);
     return res.rows[0] || null;
 };

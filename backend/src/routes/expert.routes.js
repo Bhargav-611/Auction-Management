@@ -19,5 +19,6 @@ adminExpertRouter.get("/", expertController.adminListExperts);
 adminExpertRouter.post("/", validate(createExpertSchema), expertController.adminCreateExpert);
 adminExpertRouter.patch("/:id", validateParams(expertIdParamSchema), validate(updateExpertSchema), expertController.adminUpdateExpert);
 adminExpertRouter.delete("/:id", validateParams(expertIdParamSchema), expertController.adminDeactivateExpert);
+adminExpertRouter.patch("/:id/activate", validateParams(expertIdParamSchema), expertController.adminActivateExpert);
 
 export default expertRouter;

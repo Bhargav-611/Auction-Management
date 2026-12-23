@@ -281,7 +281,7 @@ export default function DashboardShell({
   return (
     <div className="flex min-h-screen bg-[var(--color-bg)] text-[var(--color-text)]">
       <aside
-        className={`hidden shrink-0 border-r border-[var(--color-border)] bg-[var(--color-surface)] transition-[width] duration-150 lg:block ${
+        className={`hidden shrink-0 border-r border-[var(--color-border)] bg-[var(--color-surface)] transition-[width] duration-150 lg:block print:hidden ${
           collapsed ? "w-[68px]" : "w-64"
         }`}
       >
@@ -309,7 +309,7 @@ export default function DashboardShell({
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-[var(--color-border)] bg-[var(--color-surface)] px-4 sm:px-6">
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-[var(--color-border)] bg-[var(--color-surface)] px-4 sm:px-6 print:hidden">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
@@ -369,7 +369,7 @@ export default function DashboardShell({
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8 print:max-w-none print:p-0">
           {children}
         </main>
       </div>

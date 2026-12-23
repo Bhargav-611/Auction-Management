@@ -166,7 +166,7 @@ export const updateUserStatus = async (req, res, next) => {
 
 export const getSettings = async (req, res, next) => {
     try {
-        const resRow = await pool.query("SELECT * FROM platform_settings WHERE id = 1 LIMIT 1");
+        const resRow = await pool.query("select * from platform_settings WHERE id = 1 LIMIT 1");
         return res.status(200).json({ success: true, data: resRow.rows[0] });
     } catch (error) {
         return next(error);
@@ -219,7 +219,7 @@ export const getCommissionConfig = async (req, res, next) => {
         const [psRes, catRes] = await Promise.all([
             pool.query("SELECT default_commission_percentage, updated_at FROM platform_settings WHERE id = 1 LIMIT 1"),
             pool.query(
-                "SELECT category_id, category_name, commission_percentage, is_active FROM categories WHERE deleted_at IS NULL ORDER BY category_name ASC"
+                "select category_id, category_name, commission_percentage, is_active from categories where deleted_at is null order by category_name asc"
             ),
         ]);
 
@@ -264,55 +264,43 @@ export const updateCommissionConfig = async (req, res, next) => {
 export const getReports = async (req, res, next) => {
     try {
         const [summaryRes, categorySalesRes, txnSummaryRes] = await Promise.all([
-            pool.query(`
-                SELECT
-                    (SELECT COALESCE(SUM(order_amount), 0)::numeric(14,2) FROM orders WHERE settlement_status <> 'REFUNDED_TO_BUYER' AND order_status <> 'CANCELLED') AS total_gmv,
-                    (SELECT COALESCE(SUM(commission_amount), 0)::numeric(14,2) FROM orders WHERE settlement_status <> 'REFUNDED_TO_BUYER' AND order_status <> 'CANCELLED') AS total_commission_revenue,
-                    (SELECT COALESCE(SUM(net_seller_payout), 0)::numeric(14,2) FROM orders WHERE settlement_status = 'SETTLED') AS total_settled_payouts,
-                    (SELECT COUNT(*)::int FROM results WHERE result_status = 'SOLD') AS sold_auctions,
-                    (SELECT COUNT(*)::int FROM results WHERE result_status = 'UNSOLD') AS unsold_auctions,
-                    (select coalesce(sum(
-                        case
-                            when t.transaction_type = 'ENTRY_FEE' then t.amount
-                                when t.transaction_type = 'REFUND' and p.transaction_type = 'ENTRY_FEE' then -t.amount
-                                else 0
+            pool.query(`     
+                select coalesce(SUM(o.order_amount), 0) as total_gmv, 
+                        coalesce(sum(o.commission_amount), 0) as total_commission_revenue,
+                        count(case when r.result_status = 'SOLD' then r.result_id else null end) as sold_auctions,
+                        count(case when r.result_status = 'UNSOLD' then 1 else null end) as unsold_auctions,
+                        coalesce(sum(
+                            CASE
+                            when t.status = 'SUCCESS' and t.transaction_type = 'ENTRY_FEE' then t.amount
+                            when t.status = 'SUCCESS' and t.transaction_type = 'REFUND' and p.transaction_type = 'ENTRY_FEE' then -t.amount
+                            else 0
                             end
-                        ), 0)
-                        from transactions t
-                        left join transactions p
-                            ON p.transaction_id = t.parent_transaction_id
-                        where t.status = 'SUCCESS'
-                        and t.transaction_type IN ('ENTRY_FEE', 'REFUND')
-                    ) AS entry_fee_revenue
+                        ),0) as entry_fee_revenue
+                    from orders o
+                    join results r on r.result_id = o.result_id
+                    full outer join transactions t on FALSE 
+                    left join transactions p on p.transaction_id = t.parent_transaction_id
+
             `),
             pool.query(`
-                SELECT
-                    c.category_id,
-                    c.category_name,
-                    COUNT(o.order_id)::int AS order_count,
-                    COALESCE(SUM(o.order_amount), 0)::numeric(14,2) AS gross_volume,
-                    COALESCE(SUM(o.commission_amount), 0)::numeric(14,2) AS commission_earned
-                FROM categories c
-                LEFT JOIN products p ON p.category_id = c.category_id AND p.deleted_at IS NULL
-                LEFT JOIN auctions a ON a.product_id = p.product_id AND a.deleted_at IS NULL
-                LEFT JOIN results r ON r.auction_id = a.auction_id
-                LEFT JOIN orders o
-                    ON o.result_id = r.result_id
-                   AND o.settlement_status <> 'REFUNDED_TO_BUYER'
-                   AND o.order_status <> 'CANCELLED'
-                WHERE c.deleted_at IS NULL
-                GROUP BY c.category_id, c.category_name
-                ORDER BY gross_volume DESC, c.category_name ASC
+                select c.category_name, 
+                    count(o.order_id) AS order_count,
+                    coalesce(sum(o.order_amount), 0) AS gross_volume,
+                    coalesce(sum(o.commission_amount), 0) AS commission_earned
+                    from categories c 
+                    left join products p on p.category_id = c.category_id and p.deleted_at IS NULL
+                    left join auctions a on a.product_id = p.product_id and a.deleted_at IS NULL
+                    left join results r on r.auction_id = a.auction_id
+                    left join orders o on o.result_id = r.result_id
+                    group by c.category_name
+                    order by gross_volume desc
             `),
             pool.query(`
-                SELECT
-                    t.transaction_type,
-                    COUNT(*)::int AS count,
-                    COALESCE(SUM(t.amount), 0)::numeric(14,2) AS total_amount
-                FROM transactions t
-                LEFT JOIN orders o ON o.order_id = t.order_id
-                GROUP BY 1
-                ORDER BY 1
+                select t.transaction_type, count(*) AS count, coalesce(sum(t.amount), 0) AS total_amount
+                from transactions t
+                left join orders o on o.order_id = t.order_id
+                group by t.transaction_type
+                order by t.transaction_type
             `),
         ]);
 

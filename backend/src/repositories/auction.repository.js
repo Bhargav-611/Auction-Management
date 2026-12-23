@@ -178,7 +178,7 @@ export const findBySellerId = async (sellerId, { status } = {}) => {
 export const findById = async (auctionId, db = pool) => {
     const res = await db.query(
         `
-        SELECT
+        select
             a.*,
             pr.product_request_id,
             pr.expert_id,
@@ -199,25 +199,38 @@ export const findById = async (auctionId, db = pool) => {
             p.listed AS product_listed,
             p.reauction_allowed_at,
             u.username AS seller_username,
-            (SELECT COUNT(*)::int FROM participants part WHERE part.auction_id = a.auction_id AND part.status IN ('ACTIVE', 'WINNER', 'LOST')) AS participant_count,
-            (SELECT COUNT(*)::int FROM bids b WHERE b.auction_id = a.auction_id) AS bid_count,
-            (SELECT MAX(b.bid_amount) FROM bids b WHERE b.auction_id = a.auction_id) AS highest_bid
-        FROM auctions a
-        JOIN products p ON p.product_id = a.product_id
-        JOIN categories c ON c.category_id = p.category_id
-        JOIN users u ON u.user_id = p.user_id
-        LEFT JOIN LATERAL (
-            SELECT pr.product_request_id, pr.expert_id, pr.estimated_min_price, pr.estimated_max_price,
-                   pr.expert_decision, pr.remarks
-            FROM product_requests pr
-            WHERE pr.product_id = p.product_id AND pr.deleted_at IS NULL
-            ORDER BY (pr.expert_decision = 'APPROVED') DESC, pr.product_request_id DESC
-            LIMIT 1
-        ) pr ON TRUE
-        LEFT JOIN experts e ON e.expert_id = pr.expert_id
-        WHERE a.auction_id = $1 AND a.deleted_at IS NULL AND p.deleted_at IS NULL
-        LIMIT 1
-        `,
+            (   select count(*)::int
+                from bids b
+                where b.auction_id = a.auction_id
+            ) AS bid_count,
+            (   select max(b.bid_amount)
+                from bids b
+                where b.auction_id = a.auction_id
+            ) AS highest_bid
+        from auctions a
+        join products p on p.product_id = a.product_id
+        join categories c on c.category_id = p.category_id
+        join users u on u.user_id = p.user_id
+        left join lateral (
+            select
+                pr.product_request_id,
+                pr.expert_id,
+                pr.estimated_min_price,
+                pr.estimated_max_price,
+                pr.expert_decision,
+                pr.remarks
+            from product_requests pr
+            where pr.product_id = p.product_id
+            and pr.deleted_at IS NULL
+            order by (pr.expert_decision = 'APPROVED') DESC,
+                pr.product_request_id DESC
+            limit 1
+        ) pr on TRUE
+        left join experts e on e.expert_id = pr.expert_id
+        where a.auction_id = $1
+        and a.deleted_at IS NULL
+        and p.deleted_at IS NULL
+        limit 1`,
         [auctionId]
     );
     return res.rows[0] || null;
@@ -397,8 +410,8 @@ export const findParticipantByUserAndAuction = async (userId, auctionId) => {
 export const findParticipationsByUserId = async (userId) => {
     const res = await pool.query(
         `
-        SELECT
-            part.*,
+        select
+            part.participant_id, part.user_id, part.auction_id, part.deposit_amount, part.entry_fee_amount, part.payment_status, part.max_proxy_bid_price, part.proxy_bidding_enabled, part.status,
             a.auction_type,
             a.base_price,
             a.start_time,

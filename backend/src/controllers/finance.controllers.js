@@ -230,12 +230,12 @@ export const getPaymentInvoice = async (req, res, next) => {
                 issued_at: txn.completed_at || txn.created_at,
                 order: order
                     ? {
-                          order_id: order.order_id,
-                          product_title: order.product_title,
-                          order_amount: order.order_amount,
-                          commission_amount: order.commission_amount,
-                          net_seller_payout: order.net_seller_payout,
-                      }
+                        order_id: order.order_id,
+                        product_title: order.product_title,
+                        order_amount: order.order_amount,
+                        commission_amount: order.commission_amount,
+                        net_seller_payout: order.net_seller_payout,
+                    }
                     : null,
             },
         });

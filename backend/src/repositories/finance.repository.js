@@ -3,9 +3,9 @@ import pool from "../config/db.js";
 export const findTransactionById = async (transactionId) => {
     const res = await pool.query(
         `
-        SELECT t.*, u.username, u.email
-        FROM transactions t
-        JOIN users u ON u.user_id = t.user_id
+        select t.transaction_id, t.user_id, t.order_id, t.transaction_type, t.amount, t.payment_method, t.status, t.completed_at, u.username, u.email
+        from transactions t 
+        join users u ON u.user_id = t.user_id
         WHERE t.transaction_id = $1
         LIMIT 1
         `,
@@ -29,10 +29,10 @@ export const findUserTransactions = async (userId, { types = null, excludeTypes 
 
     const res = await pool.query(
         `
-        SELECT t.*, p.title AS product_title
-        FROM transactions t
-        LEFT JOIN auctions a ON a.auction_id = t.auction_id
-        LEFT JOIN products p ON p.product_id = a.product_id
+        select t.transaction_id, t.order_id, t.transaction_type, t.amount, t.payment_method, t.status, t.completed_at, p.title as product_title
+        from transactions t 
+        join auctions a on t.auction_id = a.auction_id
+        join products p on a.product_id = p.product_id
         WHERE ${conditions.join(" AND ")}
         ORDER BY t.transaction_id DESC
         `,
@@ -59,33 +59,29 @@ export const findAdminTransactions = async ({ types = null, excludeTypes = null,
     }
 
     const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
-    const countRes = await pool.query(
-        `SELECT COUNT(*)::int AS total FROM transactions t ${whereSql}`,
-        values
-    );
 
     const offset = (page - 1) * limit;
     values.push(limit, offset);
 
     const listRes = await pool.query(
         `
-        SELECT t.*, u.username, u.email
-        FROM transactions t
-        JOIN users u ON u.user_id = t.user_id
+        select t.transaction_id, t.user_id, t.order_id, t.transaction_type, t.amount, t.payment_method, t.status, t.completed_at, u.username, u.email
+        from transactions t
+        join users u ON u.user_id = t.user_id
         ${whereSql}
         ORDER BY t.transaction_id DESC
         LIMIT $${values.length - 1} OFFSET $${values.length}
         `,
         values
     );
-    return { items: listRes.rows, total: countRes.rows[0].total, page, limit };
+    return { items: listRes.rows, page, limit };
 };
 
 export const findOrderById = async (orderId) => {
     const res = await pool.query(
         `
         SELECT
-            o.*,
+            o.order_id, o.order_amount, o.commission_amount, o.net_seller_payout, o.courier_name, o.tracking_number, o.dispatch_date, o.delivery_date, o.settlement_status, o.order_status,
             r.auction_id,
             r.participant_id,
             r.sale_price,
@@ -93,30 +89,34 @@ export const findOrderById = async (orderId) => {
             r.payment_status AS winner_payment_status,
             r.sale_method,
             r.result_status,
+
             buyer.user_id AS buyer_id,
             buyer.deposit_amount,
+
             bu.username AS buyer_username,
             bu.email AS buyer_email,
+
             prod.product_id,
             prod.title AS product_title,
             prod.user_id AS seller_id,
+
             su.username AS seller_username,
             su.email AS seller_email,
+
             addr.address_line,
             addr.city,
             addr.state,
             addr.country,
             addr.pincode
-        FROM orders o
-        JOIN results r ON r.result_id = o.result_id
-        JOIN participants buyer ON buyer.participant_id = r.participant_id
-        JOIN users bu ON bu.user_id = buyer.user_id
-        JOIN auctions a ON a.auction_id = r.auction_id
-        JOIN products prod ON prod.product_id = a.product_id
-        JOIN users su ON su.user_id = prod.user_id
-        JOIN addresses addr ON addr.address_id = o.address_id
-        WHERE o.order_id = $1
-        LIMIT 1
+            from orders o
+            join results r on o.result_id = r.result_id
+            join participants buyer on buyer.participant_id = r.participant_id
+            join users bu on bu.user_id = buyer.user_id
+            join auctions a on r.auction_id = a.auction_id  
+            join products prod on prod.product_id = a.product_id
+            join users su on su.user_id = prod.user_id
+            join addresses addr on addr.address_id = o.address_id
+            where order_id = $1
         `,
         [orderId]
     );
@@ -128,7 +128,7 @@ export const findOrdersByUser = async (userId, type = "purchase") => {
     const res = await pool.query(
         `
         SELECT
-            o.*,
+            o.order_id, o.order_amount, o.commission_amount, o.net_seller_payout, o.courier_name, o.tracking_number, o.dispatch_date, o.delivery_date, o.settlement_status, o.order_status, o.created_at,
             r.auction_id,
             r.payment_status AS winner_payment_status,
             r.sale_method,
@@ -140,13 +140,13 @@ export const findOrdersByUser = async (userId, type = "purchase") => {
             addr.city,
             addr.state,
             addr.pincode
-        FROM orders o
-        JOIN results r ON r.result_id = o.result_id
-        JOIN participants buyer ON buyer.participant_id = r.participant_id
-        JOIN auctions a ON a.auction_id = r.auction_id
-        JOIN products prod ON prod.product_id = a.product_id
-        JOIN addresses addr ON addr.address_id = o.address_id
-        WHERE ${filterCol}
+        from orders o
+        join results r ON r.result_id = o.result_id
+        join participants buyer ON buyer.participant_id = r.participant_id
+        join auctions a ON a.auction_id = r.auction_id
+        join products prod ON prod.product_id = a.product_id
+        join addresses addr ON addr.address_id = o.address_id
+        where ${filterCol}
         ORDER BY o.order_id DESC
         `,
         [userId]

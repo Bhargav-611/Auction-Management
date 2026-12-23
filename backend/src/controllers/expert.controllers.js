@@ -101,3 +101,20 @@ export const adminDeactivateExpert = async (req, res, next) => {
         return next(error);
     }
 };
+
+export const adminActivateExpert = async (req, res, next) => {
+    try {
+        const activated = await expertRepository.activateExpert(req.params.id);
+        if (!activated) {
+            throw new AppError("Archived expert not found", 404);
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: "Expert activated successfully",
+            data: activated,
+        });
+    } catch (error) {
+        return next(error);
+    }
+};

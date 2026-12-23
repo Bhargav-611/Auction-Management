@@ -103,7 +103,7 @@ export const findByUserId = async (userId, { status, search } = {}) => {
 export const findById = async (productId) => {
     const res = await pool.query(
         `
-        SELECT ${PRODUCT_COLUMNS}, u.username AS seller_username, u.legal_first_name AS seller_name
+        SELECT p.product_id, p.user_id , p.status, p.remaining_resubmissions, p.reauction_allowed_at, u.username AS seller_username, u.legal_first_name AS seller_name
         FROM products p
         JOIN categories c ON c.category_id = p.category_id
         JOIN users u ON u.user_id = p.user_id

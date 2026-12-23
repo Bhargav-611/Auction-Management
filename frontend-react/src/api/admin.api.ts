@@ -175,6 +175,14 @@ export async function deleteAdminExpert(
   });
 }
 
+export async function activateAdminExpert(
+  expertId: string | number
+): Promise<ApiResponse<ExpertItem>> {
+  return apiRequest<ExpertItem>(`/admin/experts/${expertId}/activate`, {
+    method: "PATCH",
+  });
+}
+
 export async function getAdminProducts(params?: {
   status?: string;
   search?: string;

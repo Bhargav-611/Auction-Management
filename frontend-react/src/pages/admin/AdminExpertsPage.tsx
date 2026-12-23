@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Award, Pencil, Plus, Trash2 } from "lucide-react";
+import { Award, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import {
   ApiError,
   ExpertItem,
@@ -7,6 +7,7 @@ import {
   deleteAdminExpert,
   getAdminExperts,
   updateAdminExpert,
+  activateAdminExpert,
 } from "@/api";
 import { useAuthGuard } from "@/hooks/useAuthGuard";
 import DashboardShell from "@/components/layout/DashboardShell";
@@ -39,6 +40,9 @@ export default function AdminExpertsPage() {
 
   const [deleteTarget, setDeleteTarget] = useState<ExpertItem | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  const [activateTarget, setActivateTarget] = useState<ExpertItem | null>(null);
+  const [activating, setActivating] = useState(false);
 
   const loadExperts = useCallback(async () => {
     setFetching(true);
@@ -138,6 +142,25 @@ export default function AdminExpertsPage() {
     }
   }
 
+  async function handleActivateConfirm() {
+    if (!activateTarget) return;
+    setActivating(true);
+    try {
+      await activateAdminExpert(activateTarget.expert_id);
+      toast({ title: "Specialist activated", variant: "success" });
+      setActivateTarget(null);
+      await loadExperts();
+    } catch (err) {
+      toast({
+        title: "Activation failed",
+        description: err instanceof ApiError ? err.message : "Error.",
+        variant: "error",
+      });
+    } finally {
+      setActivating(false);
+    }
+  }
+
   return (
     <DashboardShell
       user={user}
@@ -220,7 +243,18 @@ export default function AdminExpertsPage() {
                           />
                         </td>
                         <td className="px-4 py-3 text-right">
-                          {!ex.deleted_at && (
+                          {ex.deleted_at ? (
+                            <div className="flex items-center justify-end gap-2">
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => setActivateTarget(ex)}
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" />
+                                Activate
+                              </Button>
+                            </div>
+                          ) : (
                             <div className="flex items-center justify-end gap-2">
                               <Button
                                 variant="secondary"
@@ -331,6 +365,22 @@ export default function AdminExpertsPage() {
         confirmLabel="Archive"
         variant="danger"
         loading={deleting}
+      />
+
+      <ConfirmDialog
+        open={Boolean(activateTarget)}
+        onClose={() => setActivateTarget(null)}
+        onConfirm={handleActivateConfirm}
+        title="Activate verification specialist?"
+        description={
+          <span>
+            <strong>{activateTarget?.name}</strong> will be restored and marked available
+            for new seller verification requests.
+          </span>
+        }
+        confirmLabel="Activate"
+        variant="primary"
+        loading={activating}
       />
     </DashboardShell>
   );

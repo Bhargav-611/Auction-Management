@@ -12,6 +12,7 @@ import ProfilePage from "@/pages/user/ProfilePage";
 import NotificationsPage from "@/pages/user/NotificationsPage";
 import BuyerBidsPage from "@/pages/user/BuyerBidsPage";
 import PaymentsPage from "@/pages/user/PaymentsPage";
+import InvoicePage from "@/pages/user/InvoicePage";
 import SellerProductsPage from "@/pages/user/SellerProductsPage";
 import SellerAuctionsPage from "@/pages/user/SellerAuctionsPage";
 import OrdersPage from "@/pages/user/OrdersPage";
@@ -52,6 +53,7 @@ export default function App() {
       <Route path="/notifications" element={<NotificationsPage />} />
       <Route path="/buyer/bids" element={<BuyerBidsPage />} />
       <Route path="/payments" element={<PaymentsPage />} />
+      <Route path="/payments/:id/invoice" element={<InvoicePage />} />
       <Route path="/seller/products" element={<SellerProductsPage />} />
       <Route path="/seller/auctions" element={<SellerAuctionsPage />} />
       <Route path="/orders" element={<OrdersPage />} />

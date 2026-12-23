@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { CreditCard, FileText, Landmark, RotateCcw } from "lucide-react";
 import {
   ApiError,
-  InvoiceData,
   TransactionItem,
   getMyPayments,
   getMyRefunds,
   getMySettlements,
-  getPaymentInvoice,
 } from "@/api";
 import { useAuthGuard } from "@/hooks/useAuthGuard";
 import { formatCurrency, formatDateTime } from "@/utils/format";
@@ -16,7 +15,6 @@ import { Card } from "@/components/ui/Card";
 import { DashboardSkeleton, Skeleton } from "@/components/ui/Skeleton";
 import StatusBadge from "@/components/ui/StatusBadge";
 import Button from "@/components/ui/Button";
-import Modal from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/ToastProvider";
 
 export default function PaymentsPage() {
@@ -30,9 +28,6 @@ export default function PaymentsPage() {
   const [refunds, setRefunds] = useState<TransactionItem[]>([]);
   const [settlements, setSettlements] = useState<TransactionItem[]>([]);
   const [fetching, setFetching] = useState(true);
-
-  const [invoice, setInvoice] = useState<InvoiceData | null>(null);
-  const [loadingInvoice, setLoadingInvoice] = useState(false);
 
   const loadFinance = useCallback(async () => {
     setFetching(true);
@@ -63,27 +58,6 @@ export default function PaymentsPage() {
     }, 0);
     return () => window.clearTimeout(id);
   }, [user, loadFinance]);
-
-  async function openInvoice(transactionId: string | number) {
-    setLoadingInvoice(true);
-    try {
-      const res = await getPaymentInvoice(transactionId);
-      if (res.data) {
-        setInvoice(res.data);
-      }
-    } catch (err) {
-      toast({
-        title: "Invoice unavailable",
-        description:
-          err instanceof ApiError
-            ? err.message
-            : "Invoices are issued for successful transactions.",
-        variant: "warning",
-      });
-    } finally {
-      setLoadingInvoice(false);
-    }
-  }
 
   const activeRows =
     tab === "payments" ? payments : tab === "refunds" ? refunds : settlements;
@@ -187,15 +161,13 @@ export default function PaymentsPage() {
                         </td>
                         <td className="px-4 py-3 text-right">
                           {tx.status === "SUCCESS" ? (
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              loading={loadingInvoice}
-                              onClick={() => openInvoice(tx.transaction_id)}
+                            <Link
+                              to={`/payments/${tx.transaction_id}/invoice`}
+                              className="inline-flex min-h-[32px] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 text-xs font-medium text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface-muted)]"
                             >
                               <FileText className="h-3.5 w-3.5" />
                               Invoice
-                            </Button>
+                            </Link>
                           ) : (
                             <span className="text-[11px] text-[var(--color-text-muted)]">
                               N/A
@@ -211,81 +183,6 @@ export default function PaymentsPage() {
           )}
         </div>
       )}
-
-      <Modal
-        open={Boolean(invoice)}
-        onClose={() => setInvoice(null)}
-        title={invoice ? `Invoice ${invoice.invoice_number}` : "Invoice"}
-        subtitle="Official platform transaction receipt"
-      >
-        {invoice && (
-          <div className="space-y-4 text-xs">
-            <div className="grid grid-cols-2 gap-3 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-background)] p-4">
-              <div>
-                <p className="text-[var(--color-text-secondary)]">Billed To</p>
-                <p className="mt-0.5 font-semibold text-[var(--color-text)]">
-                  {invoice.billed_to.username}
-                </p>
-                <p className="text-[var(--color-text-secondary)]">
-                  {invoice.billed_to.email}
-                </p>
-              </div>
-              <div className="text-right">
-                <p className="text-[var(--color-text-secondary)]">Issued At</p>
-                <p className="mt-0.5 font-medium text-[var(--color-text)]">
-                  {formatDateTime(invoice.issued_at)}
-                </p>
-                <p className="mt-1">
-                  <StatusBadge status={invoice.status} />
-                </p>
-              </div>
-            </div>
-
-            <div className="space-y-2 rounded-[var(--radius-sm)] border border-[var(--color-border)] p-4">
-              <div className="flex justify-between">
-                <span className="text-[var(--color-text-secondary)]">Type</span>
-                <span className="font-medium text-[var(--color-text)]">
-                  {invoice.transaction_type.replace(/_/g, " ")}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-[var(--color-text-secondary)]">Payment Method</span>
-                <span className="font-medium text-[var(--color-text)]">
-                  {invoice.payment_method}
-                </span>
-              </div>
-              <div className="flex justify-between border-t border-[var(--color-border)] pt-2 text-sm font-semibold text-[var(--color-primary)]">
-                <span>Total Amount</span>
-                <span className="tabular-nums">{formatCurrency(invoice.amount)}</span>
-              </div>
-            </div>
-
-            {invoice.order && (
-              <div className="space-y-1.5 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface-muted)] p-4">
-                <p className="font-semibold text-[var(--color-text)]">
-                  Order #{invoice.order.order_id} — {invoice.order.product_title}
-                </p>
-                <div className="flex justify-between text-[var(--color-text-secondary)]">
-                  <span>Order Total</span>
-                  <span className="tabular-nums">{formatCurrency(invoice.order.order_amount)}</span>
-                </div>
-                <div className="flex justify-between text-[var(--color-text-secondary)]">
-                  <span>Platform Commission</span>
-                  <span className="tabular-nums">
-                    {formatCurrency(invoice.order.commission_amount)}
-                  </span>
-                </div>
-                <div className="flex justify-between font-medium text-[var(--color-text)]">
-                  <span>Net Seller Payout</span>
-                  <span className="tabular-nums">
-                    {formatCurrency(invoice.order.net_seller_payout)}
-                  </span>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-      </Modal>
     </DashboardShell>
   );
 }

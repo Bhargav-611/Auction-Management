@@ -101,29 +101,43 @@ export const updateProfile = async (userId, updates) => {
 
 export const getDashboardStats = async (userId) => {
     const query = `
-        SELECT
-        (SELECT COUNT(*)::int FROM participants p JOIN auctions a ON a.auction_id = p.auction_id WHERE p.user_id = $1 AND a.deleted_at IS NULL AND p.status IN ('PENDING', 'ACTIVE') AND a.status IN ('UPCOMING', 'LIVE')) AS active_participations,
-        (SELECT COUNT(*)::int FROM participants WHERE user_id = $1 AND status = 'WINNER') AS auctions_won,
-        (select coalesce(sum(
-            case 
-                when transaction_type IN (
-                    'SECURITY_DEPOSIT',
-                    'ENTRY_FEE',
-                    'FINAL_PAYMENT'
-                ) then amount
-                when transaction_type IN ( 
-                    'REFUND'
-                    ) then -amount
-                else 0
-            end
-        ),0)::numeric(14,2) from transactions t where t.user_id = $1 and t.status = 'SUCCESS') as total_spend ,
-        
-        (SELECT COUNT(*)::int FROM orders o JOIN results r ON r.result_id = o.result_id JOIN participants p ON p.participant_id = r.participant_id WHERE p.user_id = $1) AS purchase_orders,
-        (SELECT COUNT(*)::int FROM products WHERE user_id = $1 AND deleted_at IS NULL) AS total_products,
-        (SELECT COUNT(*)::int FROM results r join auctions a on r.auction_id = a.auction_id join products prod on a.product_id = prod.product_id where prod.user_id = $1 and r.result_status = 'SOLD') AS sale_orders,
-        (SELECT COUNT(*)::int FROM watchlists WHERE user_id = $1 AND deleted_at IS NULL) AS watchlist_count,
-        (SELECT COUNT(*)::int FROM disputes WHERE (user_raised_by = $1 OR user_respondent_id = $1) AND deleted_at IS NULL AND status NOT IN ('RESOLVED', 'REJECTED')) AS open_disputes,
-        (select coalesce(sum(amount), 0)::numeric(14,2) from transactions where user_id = $1 and transaction_type = 'SETTLEMENT' and status = 'SUCCESS') as total_earning
+                select 
+                count(*) filter (where p.status = 'ACTIVE' and p.user_id = $1) as active_participations,
+                count(*) filter (where p.status = 'WINNER' and p.user_id = $1) as auctions_won,
+                coalesce(sum(
+                    case 
+                        when t.user_id = $1 and
+                            t.status = 'SUCCESS' and
+                            transaction_type IN (
+                            'SECURITY_DEPOSIT',
+                            'ENTRY_FEE',
+                            'FINAL_PAYMENT'
+                        ) then t.amount
+                        when t.user_id = $1 and
+                            t.status = 'SUCCESS' and
+                            transaction_type IN ( 
+                            'REFUND'
+                            ) then -t.amount
+                        else 0
+                    end
+                ),0) as total_spend,
+                count(*) filter (where buyer.user_id = $1 and o.order_status = 'DELIVERED') as purchase_orders,
+                count(*) filter (where bprod.user_id = $1 and bprod.deleted_at is null) as total_products,
+                count(*) filter (where sprod.user_id = $1 and r.result_status = 'SOLD') as sale_orders,
+                count(*) filter (where (d.user_raised_by = $1 or 
+                                        d.user_respondent_id = $1) and 
+                                        d.status not in ('RESOLVED', 'REJECTED') and 
+                                        d.deleted_at is null)							as open_disputes,
+                coalesce(sum(t.amount) filter (where t.user_id = $1 and t.transaction_type = 'SETTLEMENT' and t.status = 'SUCCESS'), 0) as total_earning 
+        from participants p
+        full outer join transactions t on false
+        full outer join orders o on false
+        left join results r on o.result_id = r.result_id
+        left join participants buyer on buyer.participant_id = r.participant_id
+        full outer join products bprod on false
+        left join auctions a on a.auction_id = r.auction_id
+        left join products sprod on sprod.product_id = a.product_id 
+        full outer join disputes d on false
 
     `;
 
@@ -133,10 +147,10 @@ export const getDashboardStats = async (userId) => {
 
 export const findBankDetailsByUserId = async (userId) => {
     const query = `
-        SELECT kyc_id, user_id, account_holder_name, ifsc_code, remaining_resubmissions
-        FROM kycs
-        WHERE user_id = $1 AND deleted_at IS NULL
-        ORDER BY kyc_id DESC
+        select kyc_id, user_id, account_holder_name, ifsc_code, remaining_resubmissions
+        from kycs
+        where user_id = $1 and deleted_at IS NULL
+        order by kyc_id desc
         LIMIT 1
     `;
     const result = await pool.query(query, [userId]);
