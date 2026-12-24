@@ -8,7 +8,6 @@ const DOCUMENT_COLUMNS = `
     entity_name,
     document_type,
     document_link,
-    created_at,
     updated_at
 `;
 
@@ -60,12 +59,11 @@ export const findByEntity = async (entityName, entityId) => {
 
 export const findByEntityAndType = async (entityName, entityId, documentType) => {
     const query = `
-        SELECT ${DOCUMENT_COLUMNS}
-        FROM documents
-        WHERE entity_name = $1
-          AND entity_id = $2
-          AND document_type = $3
-          AND deleted_at IS NULL
+        select document_id, document_link from documents 
+        where entity_name = $1 and
+        entity_id = $2 and
+        document_type = $3 and 
+        deleted_at is null
         LIMIT 1
     `;
     const res = await pool.query(query, [entityName, entityId, documentType]);
@@ -86,28 +84,23 @@ export const softDeleteById = async (documentId) => {
 export const getEntityAuthorizedUserIds = async (entityName, entityId) => {
     switch (entityName) {
         case "USER": {
-            const res = await pool.query(
-                "SELECT user_id FROM users WHERE user_id = $1 AND deleted_at IS NULL LIMIT 1",
-                [entityId]
-            );
             return res.rows[0] ? [res.rows[0].user_id] : null;
         }
         case "KYC": {
             const res = await pool.query(
-                "SELECT user_id FROM kycs WHERE kyc_id = $1 AND deleted_at IS NULL LIMIT 1",
+                "select user_id from kycs where kyc_id = $1 and deleted_at is null",
                 [entityId]
             );
             return res.rows[0] ? [res.rows[0].user_id] : null;
         }
         case "PRODUCT": {
             const res = await pool.query(
-                `SELECT p.user_id AS seller_id,
-                        part.user_id AS winner_id
-                 FROM products p
-                 LEFT JOIN auctions a ON a.product_id = p.product_id AND a.deleted_at IS NULL
-                 LEFT JOIN results r ON r.auction_id = a.auction_id AND r.result_status = 'SOLD'
-                 LEFT JOIN participants part ON part.participant_id = r.participant_id
-                 WHERE p.product_id = $1 AND p.deleted_at IS NULL`,
+                `select p.user_id as seller_id, part.user_id as winner_id
+                from products p
+                left join auctions a on a.product_id = p.product_id
+                left join results r on r.auction_id = a.auction_id and r.result_status = 'SOLD'
+                left join participants part on part.participant_id = r.participant_id
+                where p.product_id = $1 and p.deleted_at is null`,
                 [entityId]
             );
             if (!res.rows[0]) return null;
@@ -120,14 +113,13 @@ export const getEntityAuthorizedUserIds = async (entityName, entityId) => {
         }
         case "PRODUCT_REQUEST": {
             const res = await pool.query(
-                `SELECT p.user_id AS seller_id,
-                        part.user_id AS winner_id
-                 FROM product_requests pr
-                 JOIN products p ON p.product_id = pr.product_id
-                 LEFT JOIN auctions a ON a.product_id = p.product_id AND a.deleted_at IS NULL
-                 LEFT JOIN results r ON r.auction_id = a.auction_id AND r.result_status = 'SOLD'
-                 LEFT JOIN participants part ON part.participant_id = r.participant_id
-                 WHERE pr.product_request_id = $1 AND pr.deleted_at IS NULL AND p.deleted_at IS NULL`,
+                `select p.user_id as seller_id, part.user_id as winner_id
+                from product_requests pr 
+                join products p on pr.product_id = p.product_id
+                left join auctions a on a.product_id = p.product_id
+                left join results r on r.auction_id = a.auction_id and r.result_status = 'SOLD'
+                left join participants part on part.participant_id = r.participant_id
+                where pr.product_requests = $1 and pr.deleted_at is null`,
                 [entityId]
             );
             if (!res.rows[0]) return null;

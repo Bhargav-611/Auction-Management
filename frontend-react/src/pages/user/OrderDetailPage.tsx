@@ -64,19 +64,32 @@ export default function OrderDetailPage() {
     if (!id) return;
     if (!silent) setFetching(true);
     try {
-      const [ordRes, trkRes, addrRes] = await Promise.all([
+      const [ordRes, trkRes] = await Promise.all([
         getOrderById(id),
         getOrderTracking(id),
-        getMyAddresses(),
       ]);
-      if (ordRes.data) {
-        setOrder(ordRes.data);
-        setSelectedAddressId(String(ordRes.data.address_id || ""));
-        setCourierName(ordRes.data.courier_name || "");
-        setTrackingNumber(ordRes.data.tracking_number || "");
+      const ord = ordRes.data || null;
+      if (ord) {
+        setOrder(ord);
+        setSelectedAddressId(String(ord.address_id || ""));
+        setCourierName(ord.courier_name || "");
+        setTrackingNumber(ord.tracking_number || "");
       }
       if (trkRes.data) setTracking(trkRes.data);
-      setAddresses(addrRes.data || []);
+
+      // Only fetch the address book when the buyer can still change the delivery address.
+      if (
+        ord &&
+        user &&
+        String(ord.buyer_id) === String(user.user_id) &&
+        ord.winner_payment_status !== "PAID" &&
+        ord.order_status === "PENDING_DISPATCH"
+      ) {
+        const addrRes = await getMyAddresses();
+        setAddresses(addrRes.data || []);
+      } else {
+        setAddresses([]);
+      }
     } catch (err) {
       if (!silent) {
         toast({
@@ -88,7 +101,7 @@ export default function OrderDetailPage() {
     } finally {
       if (!silent) setFetching(false);
     }
-  }, [id, toast]);
+  }, [id, toast, user]);
 
   useEffect(() => {
     if (!user) return;

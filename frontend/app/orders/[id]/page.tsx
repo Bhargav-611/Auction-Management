@@ -81,10 +81,18 @@ function OrderDetailContent() {
         setCourierName(ord.courier_name || "");
         setTrackingNumber(ord.tracking_number || "");
       }
-      if (user?.role === "USER") {
+      if (
+        ord &&
+        user?.role === "USER" &&
+        String(ord.buyer_id) === String(user.user_id) &&
+        ord.winner_payment_status !== "PAID" &&
+        ord.order_status === "PENDING_DISPATCH"
+      ) {
         getMyAddresses()
           .then((r) => setAddresses(r.data || []))
           .catch(() => {});
+      } else {
+        setAddresses([]);
       }
     } catch (err) {
       toast({

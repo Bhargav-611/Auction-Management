@@ -5,7 +5,6 @@ import { authenticate, authorizeRoles, requireVerifiedUser } from "../middleware
 import { validate, validateParams } from "../middlewares/validate.middleware.js";
 import {
     productIdParamSchema,
-    verificationRequestIdParamSchema,
     createProductSchema,
     updateProductSchema,
     unlistProductSchema,
@@ -27,11 +26,6 @@ productRouter.delete("/:id", authorizeRoles("USER", "ADMIN"), requireVerifiedUse
 // Verification requests nested under /api/v1/products/:id/verification-requests
 productRouter.post("/:id/verification-requests", authorizeRoles("USER"), requireVerifiedUser, validateParams(productIdParamSchema), validate(createVerificationRequestSchema), productController.requestVerification);
 productRouter.get("/:id/verification-requests", authorizeRoles("USER", "ADMIN"), validateParams(productIdParamSchema), productController.getProductVerificationHistory);
-
-// /api/v1/verification-requests
-export const verificationRequestRouter = Router();
-verificationRequestRouter.use(authenticate);
-verificationRequestRouter.get("/:id", authorizeRoles("USER", "ADMIN"), validateParams(verificationRequestIdParamSchema), productController.getVerificationReportById);
 
 // /api/v1/verification (Expert tokenized portal)
 export const expertPortalRouter = Router();

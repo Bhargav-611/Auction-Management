@@ -89,7 +89,7 @@ export const findByUserId = async (userId, { status, search } = {}) => {
 
     const res = await pool.query(
         `
-        SELECT ${PRODUCT_COLUMNS}
+        SELECT p.product_id, p.user_id, p.category_id, c.category_name, p.title, p.brand, p.serial_number, p.description, p.condition, p.status, p.reauction_allowed_at, p.remaining_resubmissions, p.listed, p.remarks
         FROM products p
         JOIN categories c ON c.category_id = p.category_id
         WHERE ${conditions.join(" AND ")}
@@ -103,10 +103,10 @@ export const findByUserId = async (userId, { status, search } = {}) => {
 export const findById = async (productId) => {
     const res = await pool.query(
         `
-        SELECT p.product_id, p.user_id , p.status, p.remaining_resubmissions, p.reauction_allowed_at, u.username AS seller_username, u.legal_first_name AS seller_name
-        FROM products p
-        JOIN categories c ON c.category_id = p.category_id
-        JOIN users u ON u.user_id = p.user_id
+        select p.product_id, p.user_id , p.status, p.remaining_resubmissions, p.reauction_allowed_at, u.username AS seller_username, u.legal_first_name AS seller_name
+        from products p
+        join categories c ON c.category_id = p.category_id
+        join users u ON u.user_id = p.user_id
         WHERE p.product_id = $1 AND p.deleted_at IS NULL
         LIMIT 1
         `,
@@ -179,11 +179,10 @@ export const updateProduct = async (productId, updates) => {
 export const hasActiveAuctionForProduct = async (productId) => {
     const res = await pool.query(
         `
-        SELECT a.auction_id
-        FROM auctions a
-        WHERE a.product_id = $1
-          AND a.deleted_at IS NULL
-          AND a.status IN ('DRAFT', 'UPCOMING', 'LIVE')
+        select a.auction_id
+        from auctions a
+        where a.product_id = $1
+          and a.deleted_at IS NULL
         LIMIT 1
         `,
         [productId]
@@ -194,11 +193,7 @@ export const hasActiveAuctionForProduct = async (productId) => {
 export const hasAnyAuctionForProduct = async (productId) => {
     const res = await pool.query(
         `
-        SELECT a.auction_id
-        FROM auctions a
-        WHERE a.product_id = $1
-          AND a.deleted_at IS NULL
-        LIMIT 1
+        select a.auction_id from auction a where a.product_id = $1 and a.deleted is null limit 1        
         `,
         [productId]
     );
@@ -403,18 +398,12 @@ export const findVerificationRequestsByProduct = async (productId) => {
         `
         SELECT
             pr.product_request_id,
-            pr.product_id,
-            pr.expert_id,
             e.name AS expert_name,
-            e.email AS expert_email,
-            pr.token_expires_at,
-            pr.token_used_at,
             pr.estimated_min_price,
             pr.estimated_max_price,
             pr.expert_decision,
             pr.remarks,
-            pr.created_at,
-            pr.updated_at
+            pr.created_at
         FROM product_requests pr
         LEFT JOIN experts e ON e.expert_id = pr.expert_id
         WHERE pr.product_id = $1 AND pr.deleted_at IS NULL
@@ -425,47 +414,13 @@ export const findVerificationRequestsByProduct = async (productId) => {
     return res.rows;
 };
 
-export const findVerificationRequestById = async (requestId) => {
-    const res = await pool.query(
-        `
-        SELECT
-            pr.*,
-            p.user_id AS seller_id,
-            p.title AS product_title,
-            p.status AS product_status,
-            e.name AS expert_name,
-            e.email AS expert_email
-        FROM product_requests pr
-        JOIN products p ON p.product_id = pr.product_id
-        LEFT JOIN experts e ON e.expert_id = pr.expert_id
-        WHERE pr.product_request_id = $1 AND pr.deleted_at IS NULL AND p.deleted_at IS NULL
-        LIMIT 1
-        `,
-        [requestId]
-    );
-    return res.rows[0] || null;
-};
-
 export const findVerificationRequestByToken = async (token) => {
     const res = await pool.query(
         `
-        SELECT
-            pr.*,
-            p.user_id AS seller_id,
-            p.category_id,
-            c.category_name,
-            p.title,
-            p.brand,
-            p.serial_number,
-            p.description,
-            p.condition,
-            p.status AS product_status,
-            e.name AS expert_name,
-            e.email AS expert_email
-        FROM product_requests pr
-        JOIN products p ON p.product_id = pr.product_id
+        select pr.*, c.category_name, p.title, p.brand, p.serial_number, p.description, p.condition
+        from product_requests pr
+        join products p ON p.product_id = pr.product_id
         JOIN categories c ON c.category_id = p.category_id
-        LEFT JOIN experts e ON e.expert_id = pr.expert_id
         WHERE pr.verification_token = $1 AND pr.deleted_at IS NULL AND p.deleted_at IS NULL
         LIMIT 1
         `,
@@ -573,40 +528,23 @@ export const findAllVerificationRequestsAdmin = async ({ decision, search, page 
     }
 
     const whereSql = `WHERE ${conditions.join(" AND ")}`;
-    const countRes = await pool.query(
-        `SELECT COUNT(*)::int AS total
-         FROM product_requests pr
-         JOIN products p ON p.product_id = pr.product_id
-         LEFT JOIN experts e ON e.expert_id = pr.expert_id
-         ${whereSql}`,
-        values
-    );
 
     const offset = (page - 1) * limit;
     values.push(limit, offset);
 
     const listRes = await pool.query(
         `
-        SELECT
+        select
             pr.product_request_id,
-            pr.product_id,
-            pr.expert_id,
             pr.estimated_min_price,
             pr.estimated_max_price,
             pr.expert_decision,
-            pr.remarks,
-            pr.token_expires_at,
-            pr.token_used_at,
-            pr.created_at,
             pr.updated_at,
             p.title AS product_title,
-            p.status AS product_status,
-            p.user_id AS seller_id,
-            e.name AS expert_name,
-            e.email AS expert_email
-        FROM product_requests pr
-        JOIN products p ON p.product_id = pr.product_id
-        LEFT JOIN experts e ON e.expert_id = pr.expert_id
+            e.name AS expert_name
+        from product_requests pr
+        join products p ON p.product_id = pr.product_id
+        left JOIN experts e ON e.expert_id = pr.expert_id
         ${whereSql}
         ORDER BY pr.product_request_id DESC
         LIMIT $${values.length - 1} OFFSET $${values.length}
@@ -614,5 +552,5 @@ export const findAllVerificationRequestsAdmin = async ({ decision, search, page 
         values
     );
 
-    return { items: listRes.rows, total: countRes.rows[0].total, page, limit };
+    return { items: listRes.rows, page, limit };
 };

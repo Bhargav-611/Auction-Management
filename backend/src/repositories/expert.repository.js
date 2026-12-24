@@ -12,7 +12,7 @@ export const findAvailableExperts = async (search) => {
     }
 
     const query = `
-        select expert_id, name, email, mobile_no, is_available,
+        select expert_id, name, email, mobile_no, is_available
         from experts where ${conditions.join(" AND ")}
         ORDER BY name ASC
     `;
@@ -76,7 +76,7 @@ export const findAllAdmin = async ({ is_available, include_deleted = false, sear
 
 export const findById = async (expertId) => {
     const query = `
-        select expert_id, name, email, mobile_no, is_available,
+        select expert_id, name, email, mobile_no, is_available
         from experts where expert_id = $1 AND deleted_at IS NULL
         LIMIT 1
     `;

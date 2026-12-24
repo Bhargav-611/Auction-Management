@@ -83,7 +83,7 @@ async function queueNotificationTx(client, userId, title, message, { io = null, 
 export async function getEffectiveCommissionPercentage(client, categoryId) {
     if (categoryId) {
         const catRes = await client.query(
-            "SELECT commission_percentage FROM categories WHERE category_id = $1 LIMIT 1",
+            "select commission_percentage from categories WHERE category_id = $1 LIMIT 1",
             [categoryId]
         );
         if (catRes.rows[0]?.commission_percentage !== null && catRes.rows[0]?.commission_percentage !== undefined) {
@@ -92,7 +92,7 @@ export async function getEffectiveCommissionPercentage(client, categoryId) {
     }
 
     const psRes = await client.query(
-        "SELECT default_commission_percentage FROM platform_settings WHERE id = 1 LIMIT 1"
+        "select default_commission_percentage from paltform_settings where id = 1 LIMIT 1"
     );
     return Number(psRes.rows[0]?.default_commission_percentage ?? 8.0);
 }
@@ -108,20 +108,20 @@ function getEffectiveMaxLimit(auction) {
         : Infinity;
 }
 
-function validateProxyBidRules({ auction, currentHigh, challenger, targetBid }) {
-    if (!challenger) return false;
-    if (String(challenger.user_id) === String(auction.seller_id)) return false;
+function validateProxyBidRules({ auction, currentHigh, bidder, targetBid }) {
+    if (!bidder) return false;
+    if (String(bidder.user_id) === String(auction.seller_id)) return false;
 
     const basePrice = roundCurrency(Number(auction.base_price));
     const maxLimit = getEffectiveMaxLimit(auction);
-    const challengerCap = Math.min(Number(challenger.max_proxy_bid_price), maxLimit);
+    const bidderCap = Math.min(Number(bidder.max_proxy_bid_price), maxLimit);
 
     if (!Number.isFinite(targetBid) || targetBid <= 0) return false;
     if (targetBid < basePrice) return false;
-    if (targetBid > challengerCap) return false;
+    if (targetBid > bidderCap) return false;
 
     if (currentHigh) {
-        if (String(challenger.participant_id) === String(currentHigh.participant_id)) {
+        if (String(bidder.participant_id) === String(currentHigh.participant_id)) {
             return false;
         }
         const highAmount = Number(currentHigh.bid_amount);
@@ -142,15 +142,8 @@ export async function finalizeAuctionTx(
 ) {
     const aucRes = await client.query(
         `
-        SELECT
-            a.*,
-            p.user_id AS seller_id,
-            p.category_id,
-            p.title AS product_title
-        FROM auctions a
-        JOIN products p ON p.product_id = a.product_id
-        WHERE a.auction_id = $1 AND a.deleted_at IS NULL
-        FOR UPDATE OF a
+        select a.*, p.user_id AS seller_id, p.category_id, p.title AS product_title
+        from auctions a join products p on a.product_id = p.product_id where a.auction_id = $1 and a.deleted_at is null
         `,
         [auctionId]
     );
@@ -178,11 +171,11 @@ export async function finalizeAuctionTx(
     } else {
         const bidsRes = await client.query(
             `
-            SELECT b.bid_id, b.participant_id, b.bid_amount, b.bid_time
-            FROM bids b
-            JOIN participants p ON p.participant_id = b.participant_id
-            WHERE b.auction_id = $1 AND p.status IN ('ACTIVE', 'WINNER')
-            ORDER BY b.bid_amount DESC, b.bid_time ASC
+            select b.bid_id, b.participant_id, b.bid_amount, b.bid_type
+            from bids b
+            join participants p on b.participant_id = p.participant_id
+            where b.auction_id = $1 and p.status in('ACTIVE', 'WINNER') 
+            order by b.bid_amount desc, b.bid_time asc
             `,
             [auctionId]
         );
@@ -213,10 +206,8 @@ export async function finalizeAuctionTx(
 
     const participantsRes = await client.query(
         `
-        SELECT participant_id, user_id, deposit_amount, payment_status, status
-        FROM participants
-        WHERE auction_id = $1 AND status <> 'CANCELLED'
-        FOR UPDATE
+        select participant_id, user_id, deposit_amount, payment_status, status
+        from participants where auction_id = $1 and status <> 'CANCELLED' FOR UPDATE
         `,
         [auctionId]
     );
@@ -334,23 +325,22 @@ export async function finalizeAuctionTx(
             "SELECT address_id FROM addresses WHERE user_id = $1 ORDER BY address_id DESC LIMIT 1",
             [winnerParticipant.user_id]
         );
-        if (addrRes.rows[0]) {
-            const commissionPct = await getEffectiveCommissionPercentage(client, auction.category_id);
-            const commissionAmount = roundCurrency((salePrice * commissionPct) / 100);
-            const netSellerPayout = roundCurrency(salePrice - commissionAmount);
 
-            const orderRes = await client.query(
-                `
-                INSERT INTO orders (
-                    result_id, address_id, order_amount, commission_amount, net_seller_payout
-                )
-                VALUES ($1, $2, $3, $4, $5)
-                RETURNING *
-                `,
-                [resultRow.result_id, addrRes.rows[0].address_id, salePrice, commissionAmount, netSellerPayout]
-            );
-            createdOrder = orderRes.rows[0];
-        }
+        const commissionPct = await getEffectiveCommissionPercentage(client, auction.category_id);
+        const commissionAmount = roundCurrency((salePrice * commissionPct) / 100);
+        const netSellerPayout = roundCurrency(salePrice - commissionAmount);
+
+        const orderRes = await client.query(
+            `
+            INSERT INTO orders (
+                result_id, address_id, order_amount, commission_amount, net_seller_payout
+            )
+            VALUES ($1, $2, $3, $4, $5)
+            RETURNING *
+            `,
+            [resultRow.result_id, addrRes.rows[0].address_id, salePrice, commissionAmount, netSellerPayout]
+        );
+        createdOrder = orderRes.rows[0];
 
         await queueNotificationTx(
             client,
@@ -435,6 +425,7 @@ export async function applyAntiSnipingTx(client, auction, io = null, pendingEven
  * acquiring FOR UPDATE on the auction row, validating against the latest highest bid,
  * releasing the lock before returning/waiting, and emitting Socket.IO events strictly after commit.
  */
+
 export async function executeSingleProxyBidStep(auctionId, io = null) {
     const client = await pool.connect();
     const pendingEvents = [];
@@ -444,10 +435,12 @@ export async function executeSingleProxyBidStep(auctionId, io = null) {
         await client.query("BEGIN");
 
         const aucRes = await client.query(
-            `SELECT a.*, p.user_id AS seller_id, p.title AS product_title
-             FROM auctions a
-             JOIN products p ON p.product_id = a.product_id
-             WHERE a.auction_id = $1 AND a.deleted_at IS NULL
+            `select a.auction_id, a.status, a.proxy_bidding_enabled, a.auction_type, a.end_time, a.base_price,
+                a.maximum_bid_limit, a.minimum_bid_increment, a.anti_sniping_enabled, a.anti_sniping_seconds, a.extending_seconds,
+                p.user_id AS seller_id, p.title AS product_title
+             from auctions a
+             join products p on p.product_id = a.product_id
+             where a.auction_id = $1 AND a.deleted_at IS NULL
              FOR UPDATE OF a`,
             [auctionId]
         );
@@ -467,12 +460,13 @@ export async function executeSingleProxyBidStep(auctionId, io = null) {
         }
 
         const highRes = await client.query(
-            `SELECT b.*, p.user_id AS bidder_user_id
-             FROM bids b
-             JOIN participants p ON p.participant_id = b.participant_id
-             WHERE b.auction_id = $1
-             ORDER BY b.bid_amount DESC, b.bid_time ASC
-             LIMIT 1`,
+            `
+            select b.bid_id, b.participant_id, b.bid_amount, p.user_id as bidder_user_id
+            from bids b
+            join participants p on p.participant_id = b.participant_id
+            where b.auction_id = $1
+            order by b.bid_amount desc, b.bid_time asc
+            LIMIT 1`,
             [auction.auction_id]
         );
         const currentHigh = highRes.rows[0] || null;
@@ -491,15 +485,15 @@ export async function executeSingleProxyBidStep(auctionId, io = null) {
         }
 
         const proxyRes = await client.query(
-            `SELECT part.participant_id, part.user_id, u.username AS bidder_username,
+            `select part.participant_id, part.user_id, u.username AS bidder_username,
                     part.max_proxy_bid_price, part.updated_at, part.created_at
-             FROM participants part
-             JOIN users u ON u.user_id = part.user_id
-             WHERE part.auction_id = $1
-               AND part.status = 'ACTIVE'
-               AND part.proxy_bidding_enabled = TRUE
-               AND part.max_proxy_bid_price IS NOT NULL
-             ORDER BY part.max_proxy_bid_price DESC, part.created_at ASC
+             from participants part
+             join users u ON u.user_id = part.user_id
+             where part.auction_id = $1
+               and part.status = 'ACTIVE'
+               and part.proxy_bidding_enabled = TRUE
+               and part.max_proxy_bid_price IS NOT NULL
+             order by part.max_proxy_bid_price DESC
              FOR UPDATE OF part`,
             [auction.auction_id]
         );
@@ -514,7 +508,7 @@ export async function executeSingleProxyBidStep(auctionId, io = null) {
         const challenger = eligible[0] || null;
         if (
             !challenger ||
-            !validateProxyBidRules({ auction, currentHigh, challenger, targetBid: minRequired })
+            !validateProxyBidRules({ auction, currentHigh, bidder: challenger, targetBid: minRequired })
         ) {
             await client.query("COMMIT");
             committed = true;
@@ -656,11 +650,34 @@ export async function syncAuctionStatuses(io = null) {
     try {
         // 1. Start due UPCOMING auctions
         const toStart = await client.query(
-            `SELECT auction_id
-             FROM auctions
-             WHERE status = 'UPCOMING' AND deleted_at IS NULL AND start_time <= NOW()`
+            `select auction_id from auctions where status = 'UPCOMING' and deleted_at is null and start_time <= NOW()`
         );
         for (const row of toStart.rows) {
+            const participantCount = await client.query(
+                `select count(*)::int as count from participants where auction_id = $1 and status = 'ACTIVE'`,
+                [row.auction_id]
+            )
+
+            if(participantCount.rows[0].count === 0) {
+                await client.query(
+                    `update auctions 
+                    set status = 'COMPLETED', updated_at = NOW()
+                    where auction_id = $1
+                    `,
+                    [row.auction_id]
+                );
+
+                const resInsert = await client.query(
+                    `
+                    insert into results (auction_id, payment_status,result_status)
+                    values ($1, 'N/A', 'UNSOLD')
+                    returning *
+                    `,
+                    [row.auction_id]
+                );
+                continue;
+            }
+
             const upd = await client.query(
                 `UPDATE auctions
                  SET status = 'LIVE', updated_at = NOW()
@@ -683,9 +700,7 @@ export async function syncAuctionStatuses(io = null) {
 
         // 2. End due LIVE auctions using the highest recorded bid at closing time
         const toEnd = await client.query(
-            `SELECT auction_id
-             FROM auctions
-             WHERE status = 'LIVE' AND deleted_at IS NULL AND end_time <= NOW()`
+            `select auction_id from auctions where status = 'LIVE' and end_time < NOW()`
         );
         for (const row of toEnd.rows) {
             const pendingEvents = [];

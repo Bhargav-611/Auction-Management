@@ -81,7 +81,7 @@ export const findOrderById = async (orderId) => {
     const res = await pool.query(
         `
         SELECT
-            o.order_id, o.order_amount, o.commission_amount, o.net_seller_payout, o.courier_name, o.tracking_number, o.dispatch_date, o.delivery_date, o.settlement_status, o.order_status,
+            o.order_id, o.result_id, o.address_id, o.order_amount, o.commission_amount, o.net_seller_payout, o.courier_name, o.tracking_number, o.dispatch_date, o.delivery_date, o.settlement_status, o.order_status, o.created_at, o.updated_at,
             r.auction_id,
             r.participant_id,
             r.sale_price,
@@ -128,7 +128,7 @@ export const findOrdersByUser = async (userId, type = "purchase") => {
     const res = await pool.query(
         `
         SELECT
-            o.order_id, o.order_amount, o.commission_amount, o.net_seller_payout, o.courier_name, o.tracking_number, o.dispatch_date, o.delivery_date, o.settlement_status, o.order_status, o.created_at,
+            o.order_id, o.result_id, o.address_id, o.order_amount, o.commission_amount, o.net_seller_payout, o.courier_name, o.tracking_number, o.dispatch_date, o.delivery_date, o.settlement_status, o.order_status, o.created_at, o.updated_at, o.created_at,
             r.auction_id,
             r.payment_status AS winner_payment_status,
             r.sale_method,

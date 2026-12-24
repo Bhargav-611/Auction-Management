@@ -86,11 +86,6 @@ export async function getProductVerificationHistory(
   );
 }
 
-export async function getVerificationReportById(
-  requestId: string | number
-): Promise<ApiResponse<VerificationRequestItem>> {
-  return apiRequest<VerificationRequestItem>(`/verification-requests/${requestId}`);
-}
 
 export async function expertAccessProduct(
   token: string

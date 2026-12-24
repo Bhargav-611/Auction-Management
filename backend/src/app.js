@@ -17,7 +17,6 @@ import documentTypeRoutes from "./routes/documentType.routes.js";
 import documentRoutes from "./routes/document.routes.js";
 import {
     productRouter,
-    verificationRequestRouter,
     expertPortalRouter,
     adminProductRouter,
     adminVerificationRouter,
@@ -112,7 +111,6 @@ app.use("/api/v1/categories", categoryRoutes);
 app.use("/api/v1/experts", expertRoutes);
 
 app.use("/api/v1/products", productRouter);
-app.use("/api/v1/verification-requests", verificationRequestRouter);
 app.use("/api/v1/verification", expertPortalRouter);
 
 app.use("/api/v1/auctions", auctionRouter);

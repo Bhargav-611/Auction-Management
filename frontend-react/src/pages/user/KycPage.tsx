@@ -34,6 +34,7 @@ import {
   resubmitMyKyc,
   submitMyKyc,
   updateAddress,
+  updateMyBankDetails,
 } from "@/api";
 
 type AccountTab = "kyc" | "addresses";
@@ -59,6 +60,7 @@ export default function KycPage() {
   const [uploadedDocs, setUploadedDocs] = useState<UploadedDocument[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [savingStepOne, setSavingStepOne] = useState(false);
   const [accountHolderName, setAccountHolderName] = useState("");
   const [ifscCode, setIfscCode] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -139,6 +141,80 @@ export default function KycPage() {
   const isRejected = status === "REJECTED";
   const isSubmittedLocked = status === "PENDING" || status === "APPROVED";
   const canEdit = isNotSubmitted || isRejected;
+  const needsStepOne = isNotSubmitted && !kycId;
+
+  async function handleSaveDetailsAndContinue(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+
+    const trimmedHolder = accountHolderName.trim();
+    const cleanIfsc = ifscCode.trim().toUpperCase();
+    if (trimmedHolder.length < 2) {
+      setError("Account holder name must be at least 2 characters.");
+      return;
+    }
+    if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(cleanIfsc)) {
+      setError("Enter a valid IFSC code (e.g. HDFC0001234).");
+      return;
+    }
+
+    if (addresses.length === 0) {
+      if (
+        !addressLine.trim() ||
+        !city.trim() ||
+        !stateName.trim() ||
+        !pincode.trim()
+      ) {
+        setError("Please fill in your delivery address details before continuing.");
+        return;
+      }
+    }
+
+    setSavingStepOne(true);
+    try {
+      if (addresses.length === 0) {
+        const addrRes = await createAddress({
+          address_line: addressLine.trim(),
+          city: city.trim(),
+          state: stateName.trim(),
+          country: country.trim() || "India",
+          pincode: pincode.trim(),
+        });
+        if (addrRes.data) {
+          setAddresses([addrRes.data]);
+          resetAddressForm();
+        }
+      }
+
+      await updateMyBankDetails({
+        account_holder_name: trimmedHolder,
+        ifsc_code: cleanIfsc,
+      });
+
+      const refreshed = await getMyKyc();
+      if (refreshed.data) {
+        setKycData(refreshed.data);
+        setUploadedDocs(refreshed.data.documents || []);
+      }
+
+      toast({
+        title: "Details saved",
+        description: "Now upload your required KYC documents below.",
+        variant: "success",
+      });
+    } catch (err) {
+      const msg =
+        err instanceof ApiError && err.errors.length > 0
+          ? err.errors[0].message || err.message
+          : err instanceof Error
+            ? err.message
+            : "Failed to save address and bank details.";
+      setError(msg);
+      toast({ title: "Could not save details", description: msg, variant: "error" });
+    } finally {
+      setSavingStepOne(false);
+    }
+  }
 
   const uploadedTypeSet = useMemo(
     () => new Set(uploadedDocs.map((d) => d.document_type)),
@@ -392,60 +468,212 @@ export default function KycPage() {
 
                 <form
                   id="kyc-submit-form"
-                  onSubmit={handleSubmitKyc}
-                  className="mt-6 grid gap-4 sm:grid-cols-2"
+                  onSubmit={needsStepOne ? handleSaveDetailsAndContinue : handleSubmitKyc}
+                  className="mt-6 space-y-6"
                 >
-                  <div>
-                    <label
-                      htmlFor="kyc-holder"
-                      className="mb-1.5 block text-sm font-medium text-[var(--color-text)]"
-                    >
-                      Account Holder Name *
-                    </label>
-                    <input
-                      id="kyc-holder"
-                      type="text"
-                      value={accountHolderName}
-                      disabled={!canEdit}
-                      onChange={(e) => setAccountHolderName(e.target.value)}
-                      placeholder="Bhargav Patel"
-                      className={INPUT_CLASS}
-                    />
+                  {/* Step 1: Address */}
+                  {canEdit && (
+                    <div className="space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="flex items-center gap-2 text-sm font-semibold text-[var(--color-text)]">
+                          <MapPin className="h-4 w-4 text-[var(--color-primary)]" />
+                          {needsStepOne ? "Step 1: Address Details" : "Saved Address"}
+                        </h3>
+                        {addresses.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setTab("addresses")}
+                            className="text-xs font-medium text-[var(--color-primary)] hover:underline"
+                          >
+                            Manage addresses ({addresses.length})
+                          </button>
+                        )}
+                      </div>
+
+                      {addresses.length > 0 ? (
+                        <div className="rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-background)] px-4 py-3 text-xs text-[var(--color-text-secondary)]">
+                          <p className="font-medium text-[var(--color-text)]">
+                            {addresses[0].address_line}
+                          </p>
+                          <p className="mt-0.5">
+                            {addresses[0].city}, {addresses[0].state},{" "}
+                            {addresses[0].country} — {addresses[0].pincode}
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <div className="sm:col-span-2">
+                            <label
+                              htmlFor="kyc-addr-line"
+                              className="mb-1.5 block text-sm font-medium text-[var(--color-text)]"
+                            >
+                              Street Address *
+                            </label>
+                            <input
+                              id="kyc-addr-line"
+                              type="text"
+                              required
+                              value={addressLine}
+                              onChange={(e) => setAddressLine(e.target.value)}
+                              placeholder="101 Heritage Avenue, Navrangpura"
+                              className={INPUT_CLASS}
+                            />
+                          </div>
+                          <div>
+                            <label
+                              htmlFor="kyc-addr-city"
+                              className="mb-1.5 block text-sm font-medium text-[var(--color-text)]"
+                            >
+                              City *
+                            </label>
+                            <input
+                              id="kyc-addr-city"
+                              type="text"
+                              required
+                              value={city}
+                              onChange={(e) => setCity(e.target.value)}
+                              placeholder="Ahmedabad"
+                              className={INPUT_CLASS}
+                            />
+                          </div>
+                          <div>
+                            <label
+                              htmlFor="kyc-addr-state"
+                              className="mb-1.5 block text-sm font-medium text-[var(--color-text)]"
+                            >
+                              State *
+                            </label>
+                            <input
+                              id="kyc-addr-state"
+                              type="text"
+                              required
+                              value={stateName}
+                              onChange={(e) => setStateName(e.target.value)}
+                              placeholder="Gujarat"
+                              className={INPUT_CLASS}
+                            />
+                          </div>
+                          <div>
+                            <label
+                              htmlFor="kyc-addr-country"
+                              className="mb-1.5 block text-sm font-medium text-[var(--color-text)]"
+                            >
+                              Country *
+                            </label>
+                            <input
+                              id="kyc-addr-country"
+                              type="text"
+                              required
+                              value={country}
+                              onChange={(e) => setCountry(e.target.value)}
+                              placeholder="India"
+                              className={INPUT_CLASS}
+                            />
+                          </div>
+                          <div>
+                            <label
+                              htmlFor="kyc-addr-pincode"
+                              className="mb-1.5 block text-sm font-medium text-[var(--color-text)]"
+                            >
+                              Postal Code *
+                            </label>
+                            <input
+                              id="kyc-addr-pincode"
+                              type="text"
+                              required
+                              value={pincode}
+                              onChange={(e) => setPincode(e.target.value)}
+                              placeholder="380009"
+                              className={`${INPUT_CLASS} tabular-nums`}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Bank Details */}
+                  <div className="space-y-4">
+                    {needsStepOne && (
+                      <h3 className="text-sm font-semibold text-[var(--color-text)]">
+                        Bank Details
+                      </h3>
+                    )}
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label
+                          htmlFor="kyc-holder"
+                          className="mb-1.5 block text-sm font-medium text-[var(--color-text)]"
+                        >
+                          Account Holder Name *
+                        </label>
+                        <input
+                          id="kyc-holder"
+                          type="text"
+                          required
+                          value={accountHolderName}
+                          disabled={!canEdit}
+                          onChange={(e) => setAccountHolderName(e.target.value)}
+                          placeholder="Bhargav Patel"
+                          className={INPUT_CLASS}
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="kyc-ifsc"
+                          className="mb-1.5 block text-sm font-medium text-[var(--color-text)]"
+                        >
+                          IFSC Code *
+                        </label>
+                        <input
+                          id="kyc-ifsc"
+                          type="text"
+                          required
+                          value={ifscCode}
+                          disabled={!canEdit}
+                          onChange={(e) => setIfscCode(e.target.value.toUpperCase())}
+                          placeholder="HDFC0001234"
+                          className={`${INPUT_CLASS} uppercase`}
+                        />
+                      </div>
+                    </div>
                   </div>
 
-                  <div>
-                    <label
-                      htmlFor="kyc-ifsc"
-                      className="mb-1.5 block text-sm font-medium text-[var(--color-text)]"
-                    >
-                      IFSC Code *
-                    </label>
-                    <input
-                      id="kyc-ifsc"
-                      type="text"
-                      value={ifscCode}
-                      disabled={!canEdit}
-                      onChange={(e) => setIfscCode(e.target.value.toUpperCase())}
-                      placeholder="HDFC0001234"
-                      className={`${INPUT_CLASS} uppercase`}
-                    />
-                  </div>
+                  {needsStepOne && (
+                    <div className="flex items-center justify-end border-t border-[var(--color-border)] pt-4">
+                      <Button type="submit" loading={savingStepOne}>
+                        <ShieldCheck className="h-4 w-4" />
+                        Save &amp; Continue to Documents
+                      </Button>
+                    </div>
+                  )}
                 </form>
               </Card>
 
-              <DocumentUploadPanel
-                category="KYC"
-                entityName="KYC"
-                entityId={kycId}
-               
-                includeCommon
-                uniqueByType={isNotSubmitted}
-                readOnly={!canEdit}
-                onDocumentsChange={handleDocumentsChange}
-                title="KYC Verification Documents"
-              />
+              {needsStepOne ? (
+                <Card className="p-6 text-sm text-[var(--color-text-secondary)]">
+                  <p className="font-medium text-[var(--color-text)]">
+                    Step 2: KYC Verification Documents
+                  </p>
+                  <p className="mt-1">
+                    Save your address and bank details above to unlock document uploads.
+                  </p>
+                </Card>
+              ) : (
+                <DocumentUploadPanel
+                  category="KYC"
+                  entityName="KYC"
+                  entityId={kycId}
+                  includeCommon
+                  uniqueByType={isNotSubmitted}
+                  readOnly={!canEdit}
+                  onDocumentsChange={handleDocumentsChange}
+                  title="KYC Verification Documents"
+                />
+              )}
 
-              {canEdit && (
+              {canEdit && !needsStepOne && (
                 <Card className="p-6">
                   <div className="mb-5">
                     <div className="flex flex-wrap items-center justify-between gap-2">

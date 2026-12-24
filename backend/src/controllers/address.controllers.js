@@ -1,3 +1,4 @@
+import { success } from "zod";
 import * as addressRepository from "../repositories/address.repository.js";
 import AppError from "../utils/AppError.js";
 
@@ -24,6 +25,24 @@ export const getMyAddresses = async (req, res, next) => {
         return next(error);
     }
 };
+
+export const getMyAddressById = async (req, res, next) => {
+    try {
+
+        const address = await addressRepository.findById(req.params.id);
+
+        if(req.user.user_id !== address.user_id) {
+            throw new AppError("You are not own this address", 404)
+        }
+
+        return res.status(200).json({
+            success: true,
+            data: address,
+        });
+    } catch (error) {
+        return next(error);
+    }
+}
 
 export const createAddress = async (req, res, next) => {
     try {

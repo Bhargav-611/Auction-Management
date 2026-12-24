@@ -10,6 +10,7 @@ const router = Router();
 router.use(authenticate, authorizeRoles("USER"));
 
 router.get("/", addressController.getMyAddresses);
+router.get("/:id", validateParams(addressIdParamSchema), addressController.getMyAddressById);
 router.post("/", validate(createAddressSchema), addressController.createAddress);
 router.patch("/:id", validateParams(addressIdParamSchema), validate(updateAddressSchema), addressController.updateAddress);
 router.delete("/:id", validateParams(addressIdParamSchema), addressController.deleteAddress);

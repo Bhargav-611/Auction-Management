@@ -201,7 +201,7 @@ export const requestVerification = async (req, res, next) => {
         if (String(product.user_id) !== String(req.user.user_id)) {
             throw new AppError("Forbidden: you do not own this product", 403);
         }
-        if (!["DRAFT"].includes(product.status)) {
+        if (!["DRAFT", "REJECTED"].includes(product.status)) {
             throw new AppError(
                 `Verification cannot be requested when product status is ${product.status}`,
                 409
@@ -304,32 +304,8 @@ export const getProductVerificationHistory = async (req, res, next) => {
     }
 };
 
-export const getVerificationReportById = async (req, res, next) => {
-    try {
-        const report = await productRepository.findVerificationRequestById(req.params.id);
-        if (!report) {
-            throw new AppError("Verification request not found", 404);
-        }
-
-        const isAdmin = req.user.role === "ADMIN";
-        const isOwner = String(report.seller_id) === String(req.user.user_id);
-        if (!isAdmin && !isOwner) {
-            throw new AppError("Forbidden", 403);
-        }
-
-        const { verification_token, ...safeReport } = report;
-        void verification_token;
-
-        return res.status(200).json({
-            success: true,
-            data: safeReport,
-        });
-    } catch (error) {
-        return next(error);
-    }
-};
-
 function assertValidExpertTokenRecord(record) {
+    
     if (!record) {
         throw new AppError("Invalid verification token", 401);
     }
@@ -386,15 +362,6 @@ export const expertSubmitVerification = async (req, res, next) => {
             remarks: req.body.remarks,
             documents: req.body.documents || [],
         });
-
-        await createNotification(
-            record.seller_id,
-            `Expert Verification ${req.body.decision} — "${record.title}"`,
-            req.body.decision === "APPROVED"
-                ? `Your product "${record.title}" was approved (Est. ${req.body.estimated_min_price}–${req.body.estimated_max_price}). You can now create and publish an auction.`
-                : `Your product "${record.title}" was rejected by ${record.expert_name}: ${req.body.remarks}`,
-            { io: req.app.get("io") }
-        );
 
         return res.status(200).json({
             success: true,

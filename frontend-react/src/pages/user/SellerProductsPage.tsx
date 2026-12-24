@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   FileCheck2,
   Package,
@@ -76,6 +77,10 @@ export default function SellerProductsPage() {
   const [deleting, setDeleting] = useState(false);
 
   const loadAll = useCallback(async () => {
+    if (!user || user.kyc_status !== "APPROVED") {
+      setFetching(false);
+      return;
+    }
     setFetching(true);
     try {
       const [prodRes, catRes, expRes] = await Promise.all([
@@ -98,10 +103,10 @@ export default function SellerProductsPage() {
     } finally {
       setFetching(false);
     }
-  }, [statusFilter, search, toast]);
+  }, [user, statusFilter, search, toast]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || user.kyc_status !== "APPROVED") return;
     const id = window.setTimeout(() => {
       void loadAll();
     }, 0);
@@ -270,18 +275,29 @@ export default function SellerProductsPage() {
     >
       {loading || !user ? (
         <DashboardSkeleton />
+      ) : user.kyc_status !== "APPROVED" ? (
+        <Card className="flex flex-wrap items-center justify-between gap-4 border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] p-6">
+          <div className="flex items-start gap-3 text-[var(--color-warning)]">
+            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" />
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--color-text)]">
+                KYC Verification Required
+              </h2>
+              <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
+                Seller lot listing requires <strong>Approved KYC</strong>. Current KYC
+                status: <strong>{user.kyc_status.replace(/_/g, " ")}</strong>.
+              </p>
+            </div>
+          </div>
+          <Link
+            to="/kyc"
+            className="inline-flex min-h-[36px] items-center rounded-[var(--radius-sm)] bg-[var(--color-primary)] px-4 py-1.5 text-xs font-medium text-[var(--color-text-inverse)]"
+          >
+            Complete KYC
+          </Link>
+        </Card>
       ) : (
         <div className="space-y-5">
-          {user.kyc_status !== "APPROVED" && (
-            <Card className="flex items-start gap-3 border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] p-4 text-xs text-[var(--color-warning)]">
-              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
-              <p>
-                Seller lot listing requires <strong>Approved KYC</strong>. Current KYC
-                status: <strong>{user.kyc_status}</strong>.
-              </p>
-            </Card>
-          )}
-
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
               <input

@@ -1201,9 +1201,6 @@ export const buyNow = async (req, res, next) => {
         if (String(auction.seller_id) === String(req.user.user_id)) {
             throw new AppError("Seller cannot purchase their own item", 403);
         }
-        if (auction.status !== "LIVE") {
-            throw new AppError(`Buy Now is unavailable (auction status: ${auction.status})`, 409);
-        }
         if (!auction.buy_now_enabled || !auction.buy_now_price) {
             throw new AppError("Buy Now is not enabled for this auction", 400);
         }

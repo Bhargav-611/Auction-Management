@@ -633,12 +633,6 @@ export async function getProductVerificationHistory(
   );
 }
 
-export async function getVerificationReportById(
-  requestId: string | number
-): Promise<ApiResponse<VerificationRequestItem>> {
-  return apiRequest<VerificationRequestItem>(`/verification-requests/${requestId}`);
-}
-
 export interface ExpertPortalAccessData {
   product_request_id: string | number;
   expert_name: string;
