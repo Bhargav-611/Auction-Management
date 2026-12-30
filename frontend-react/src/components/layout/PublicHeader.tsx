@@ -56,12 +56,26 @@ export default function PublicHeader() {
             Past Sales
           </Link>
           {user ? (
-            <Link
-              to={workspaceHref}
-              className="min-h-[38px] inline-flex items-center rounded-[var(--radius-sm)] bg-[var(--color-primary)] px-4 py-1.5 text-sm font-medium text-[var(--color-text-inverse)] transition-colors hover:bg-[var(--color-primary-hover)]"
-            >
-              {user.role === "ADMIN" ? "Admin Console" : "Dashboard"}
-            </Link>
+            <>
+              <Link
+                to={user.role === "ADMIN" ? "/admin/categories?tab=profile" : "/profile"}
+                title={`${user.legal_first_name} ${user.legal_last_name || ""}`.trim() + ` (@${user.username}) · ${user.email}`}
+                aria-label={`Logged in as ${user.username}`}
+                className="inline-flex min-h-[38px] items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-bg)] px-2.5 py-1 text-xs font-medium text-[var(--color-text)] transition-colors hover:border-[var(--color-primary)] hover:bg-[var(--color-surface-muted)]"
+              >
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--color-primary)] text-[10px] font-semibold text-[var(--color-accent)] uppercase">
+                  {(user.legal_first_name?.[0] || user.username?.[0] || "U") +
+                    (user.legal_last_name?.[0] || "")}
+                </span>
+                <span className="max-w-[120px] truncate">@{user.username}</span>
+              </Link>
+              <Link
+                to={workspaceHref}
+                className="min-h-[38px] inline-flex items-center rounded-[var(--radius-sm)] bg-[var(--color-primary)] px-4 py-1.5 text-sm font-medium text-[var(--color-text-inverse)] transition-colors hover:bg-[var(--color-primary-hover)]"
+              >
+                {user.role === "ADMIN" ? "Admin Console" : "Dashboard"}
+              </Link>
+            </>
           ) : (
             <>
               <Link
@@ -128,13 +142,26 @@ export default function PublicHeader() {
                 Past Sales
               </Link>
               {user ? (
-                <Link
-                  to={workspaceHref}
-                  onClick={() => setMobileOpen(false)}
-                  className="min-h-[42px] flex items-center justify-center rounded-[var(--radius-sm)] bg-[var(--color-primary)] px-3 text-sm font-medium text-[var(--color-text-inverse)]"
-                >
-                  {user.role === "ADMIN" ? "Admin Console" : "Dashboard"}
-                </Link>
+                <>
+                  <Link
+                    to={user.role === "ADMIN" ? "/admin/categories?tab=profile" : "/profile"}
+                    onClick={() => setMobileOpen(false)}
+                    className="flex min-h-[42px] items-center gap-2.5 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-bg)] px-3 text-sm font-medium text-[var(--color-text)]"
+                  >
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--color-primary)] text-[10px] font-semibold text-[var(--color-accent)] uppercase">
+                      {(user.legal_first_name?.[0] || user.username?.[0] || "U") +
+                        (user.legal_last_name?.[0] || "")}
+                    </span>
+                    <span className="truncate">@{user.username}</span>
+                  </Link>
+                  <Link
+                    to={workspaceHref}
+                    onClick={() => setMobileOpen(false)}
+                    className="min-h-[42px] flex items-center justify-center rounded-[var(--radius-sm)] bg-[var(--color-primary)] px-3 text-sm font-medium text-[var(--color-text-inverse)]"
+                  >
+                    {user.role === "ADMIN" ? "Admin Console" : "Dashboard"}
+                  </Link>
+                </>
               ) : (
                 <>
                   <Link

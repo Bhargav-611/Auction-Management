@@ -720,18 +720,15 @@ export const trackOrderShipment = async (req, res, next) => {
         let paidAt = null;
         if (order.winner_payment_status === "PAID") {
             const paidRes = await pool.query(
-                `SELECT COALESCE(
-                     (SELECT t.completed_at
-                      FROM transactions t
-                      WHERE t.order_id = $1
-                        AND t.transaction_type = 'FINAL_PAYMENT'
-                        AND t.status = 'SUCCESS'
-                      ORDER BY t.completed_at DESC NULLS LAST, t.transaction_id DESC
-                      LIMIT 1),
-                     (SELECT r.updated_at
-                      FROM results r
-                      WHERE r.result_id = $2)
-                 ) AS paid_at`,
+                `select
+                    coalesce(max(t.completed_at), r.updated_at) as paid_at
+                from results r
+                left join transactions t
+                    on t.order_id = $1
+                    and t.transaction_type = 'FINAL_PAYMENT'
+                    and t.status = 'SUCCESS'
+                where r.result_id = $2
+                group by r.result_id`,
                 [order.order_id, order.result_id]
             );
             paidAt = paidRes.rows[0]?.paid_at ?? null;

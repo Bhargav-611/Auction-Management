@@ -40,7 +40,7 @@ export const findPublicAuctions = async ({ status, category_id, auction_type, se
 
     const listRes = await pool.query(
         `
-        SELECT
+        select
             a.auction_id,
             a.product_id,
             a.auction_type,
@@ -55,7 +55,6 @@ export const findPublicAuctions = async ({ status, category_id, auction_type, se
             a.security_deposit_percentage,
             a.entry_fee,
             a.status,
-            p.product_id,
             p.title,
             p.brand,
             p.condition,
@@ -63,24 +62,59 @@ export const findPublicAuctions = async ({ status, category_id, auction_type, se
             c.category_name,
             pr.estimated_min_price,
             pr.estimated_max_price,
-            (SELECT COUNT(*)::int FROM participants part WHERE part.auction_id = a.auction_id AND part.status IN ('ACTIVE', 'WINNER', 'LOST')) AS participant_count,
-            CASE WHEN a.auction_type = 'Open-bid'
-                THEN COALESCE((SELECT MAX(b.bid_amount) FROM bids b WHERE b.auction_id = a.auction_id), a.base_price)
-                ELSE NULL
-            END AS current_highest_bid
-        FROM auctions a
-        JOIN products p ON p.product_id = a.product_id
-        JOIN categories c ON c.category_id = p.category_id
-        LEFT JOIN LATERAL (
-            SELECT pr.estimated_min_price, pr.estimated_max_price
-            FROM product_requests pr
-            WHERE pr.product_id = p.product_id AND pr.deleted_at IS NULL
-            ORDER BY (pr.expert_decision = 'APPROVED') DESC, pr.product_request_id DESC
-            LIMIT 1
-        ) pr ON TRUE
+
+            count(distinct part.participant_id) filter (
+                where part.status in ('ACTIVE', 'WINNER', 'LOST')
+            )::int as participant_count,
+
+            case when a.auction_type = 'Open-bid'
+                then coalesce(max(b.bid_amount), a.base_price)
+                else null
+            end as current_highest_bid
+
+        from auctions a
+        join products p on p.product_id = a.product_id
+        join categories c on c.category_id = p.category_id
+
+        left join product_requests pr
+            on pr.product_id = p.product_id
+            and pr.deleted_at is null
+
+        left join product_requests pr2
+            on pr2.product_id = pr.product_id
+            and pr2.deleted_at is null
+            and (
+                coalesce(pr2.expert_decision = 'APPROVED', false),
+                pr2.product_request_id
+            ) > (
+                coalesce(pr.expert_decision = 'APPROVED', false),
+                pr.product_request_id
+            )
+
+        left join participants part on part.auction_id = a.auction_id
+        left join bids b on b.auction_id = a.auction_id
+
         ${whereSql}
-        ORDER BY CASE a.status WHEN 'LIVE' THEN 0 WHEN 'UPCOMING' THEN 1 ELSE 2 END, a.start_time ASC
-        LIMIT $${values.length - 1} OFFSET $${values.length}
+
+        and pr2.product_request_id is null
+
+        group by
+            a.auction_id,
+            p.product_id,
+            c.category_id,
+            pr.product_request_id
+
+        order by
+            case a.status
+                when 'LIVE' then 0
+                when 'UPCOMING' then 1
+                else 2
+            end,
+            a.start_time asc,
+            a.auction_id asc
+
+        limit $${values.length - 1}
+        offset $${values.length}
         `,
         values
     );
@@ -156,7 +190,7 @@ export const findBySellerId = async (sellerId, { status } = {}) => {
 
     const res = await pool.query(
         `
-        SELECT
+        select
             a.*,
             p.product_id,
             p.title,
@@ -185,9 +219,9 @@ export const findById = async (auctionId, db = pool) => {
             pr.estimated_min_price,
             pr.estimated_max_price,
             pr.expert_decision,
-            pr.remarks AS verification_remarks,
-            e.name AS expert_name,
-            p.user_id AS seller_id,
+            pr.remarks as verification_remarks,
+            e.name as expert_name,
+            p.user_id as seller_id,
             p.category_id,
             c.category_name,
             p.title,
@@ -195,41 +229,49 @@ export const findById = async (auctionId, db = pool) => {
             p.serial_number,
             p.description,
             p.condition,
-            p.status AS product_status,
-            p.listed AS product_listed,
+            p.status as product_status,
+            p.listed as product_listed,
             p.reauction_allowed_at,
-            u.username AS seller_username,
-            (   select count(*)::int
-                from bids b
-                where b.auction_id = a.auction_id
-            ) AS bid_count,
-            (   select max(b.bid_amount)
-                from bids b
-                where b.auction_id = a.auction_id
-            ) AS highest_bid
+            u.username as seller_username,
+            count(b.bid_id)::int as bid_count,
+            max(b.bid_amount) as highest_bid
+
         from auctions a
         join products p on p.product_id = a.product_id
         join categories c on c.category_id = p.category_id
         join users u on u.user_id = p.user_id
-        left join lateral (
-            select
-                pr.product_request_id,
-                pr.expert_id,
-                pr.estimated_min_price,
-                pr.estimated_max_price,
-                pr.expert_decision,
-                pr.remarks
-            from product_requests pr
-            where pr.product_id = p.product_id
-            and pr.deleted_at IS NULL
-            order by (pr.expert_decision = 'APPROVED') DESC,
-                pr.product_request_id DESC
-            limit 1
-        ) pr on TRUE
+
+        left join product_requests pr
+            on pr.product_id = p.product_id
+            and pr.deleted_at is null
+
+        left join product_requests pr2
+            on pr2.product_id = pr.product_id
+            and pr2.deleted_at is null
+            and (
+                coalesce(pr2.expert_decision = 'APPROVED', false),
+                pr2.product_request_id
+            ) > (
+                coalesce(pr.expert_decision = 'APPROVED', false),
+                pr.product_request_id
+            )
+
         left join experts e on e.expert_id = pr.expert_id
+        left join bids b on b.auction_id = a.auction_id
+
         where a.auction_id = $1
-        and a.deleted_at IS NULL
-        and p.deleted_at IS NULL
+        and a.deleted_at is null
+        and p.deleted_at is null
+        and pr2.product_request_id is null
+
+        group by
+            a.auction_id,
+            p.product_id,
+            c.category_id,
+            u.user_id,
+            pr.product_request_id,
+            e.expert_id
+
         limit 1`,
         [auctionId]
     );

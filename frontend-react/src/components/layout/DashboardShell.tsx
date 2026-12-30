@@ -356,6 +356,22 @@ export default function DashboardShell({
                 </span>
               )}
             </Link>
+            {user && (
+              <Link
+                to={user.role === "ADMIN" ? "/admin/categories?tab=profile" : "/profile"}
+                title={`${user.legal_first_name} ${user.legal_last_name || ""}`.trim() + ` (@${user.username}) · ${user.email}`}
+                aria-label={`Logged in as ${user.username}`}
+                className="inline-flex h-9 items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-bg)] px-2 text-xs font-medium text-[var(--color-text)] transition-colors hover:border-[var(--color-primary)] hover:bg-[var(--color-surface-muted)]"
+              >
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--color-primary)] text-[10px] font-semibold text-[var(--color-accent)] uppercase">
+                  {(user.legal_first_name?.[0] || user.username?.[0] || "U") +
+                    (user.legal_last_name?.[0] || "")}
+                </span>
+                <span className="hidden max-w-[120px] truncate md:inline">
+                  @{user.username}
+                </span>
+              </Link>
+            )}
             <Button
               type="button"
               variant="secondary"
